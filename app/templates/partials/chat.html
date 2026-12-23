@@ -1,0 +1,6 @@
+<small>Новых {{fresh}} · В контексте {{selected}}</small>
+{% for r in rows %}<article><small>{{r.created}}</small><pre>{{r.text}}</pre>
+<div hx-target="#chat" hx-include="#q">
+<button class="{{'active' if r.fresh}}" hx-post="/p/{{p.id}}/chat/{{r.id}}/fresh">{{'Новое / Не учтено' if r.fresh else 'Учтено'}}</button>
+<button class="{{'active' if r.selected}}" hx-post="/p/{{p.id}}/chat/{{r.id}}/selected">{{'✓ В контексте ИИ' if r.selected else 'В контекст ИИ'}}</button>
+<button hx-post="/p/{{p.id}}/decisions" hx-vals='{"mid":{{r.id}}}' hx-target="#decisions">Зафиксировать решение</button></div></article>{% else %}<p>Сообщений нет</p>{% endfor %}

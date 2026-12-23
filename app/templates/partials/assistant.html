@@ -1,0 +1,1 @@
+{% for r in rows %}<article><small>{{r.created}}</small><pre class="question">{{r.question}}</pre><pre>{{r.answer}}</pre><button onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>this.textContent='Скопировано')">Копировать</button></article>{% else %}<p>Выберите сообщения слева или задайте вопрос по проекту.</p>{% endfor %}

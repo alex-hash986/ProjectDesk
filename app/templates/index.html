@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{p.name}} · ProjectDesk</title>
+<link rel="stylesheet" href="/static/style.css"><script src="/static/htmx.min.js" defer></script>
+<script src="/static/app.js" defer></script></head>
+{% set url='/p/' ~ p.id %}
+<body><header><strong><i>PD</i> ProjectDesk</strong>
+<select aria-label="Проект" onchange="location.href=this.value">{% for item in projects %}<option value="/p/{{item.id}}" {{'selected' if item.id==p.id}}>{{item.name}}</option>{% endfor %}</select>
+<small>● &nbsp; Локальный пульт</small></header>
+<main>
+<section><h2>Чат с клиентом</h2><small>{{p.client_name}}</small>
+<input type="search" placeholder="Поиск по переписке" name="q" id="q" hx-get="{{url}}/chat" hx-trigger="input changed delay:250ms" hx-target="#chat">
+<div class="feed" id="chat" hx-get="{{url}}/chat" hx-trigger="load, refreshChat from:body" hx-include="#q"></div>
+<form hx-post="{{url}}/chat" hx-target="#chat"><textarea required name="text" placeholder="Вставьте сообщение клиента"></textarea><button class="primary">Добавить сообщение</button></form></section>
+<section><h2>ИИ-помощник</h2><small>{{model}} · STATUS.md и журнал решений</small>
+<div id="assistant-error" role="status" {% if not setup_hint %}hidden{% endif %}>{{setup_hint}}</div>
+<div class="feed" id="assistant" hx-get="{{url}}/assistant" hx-trigger="load"></div>
+<form hx-post="{{url}}/assistant" hx-target="#assistant" hx-disabled-elt="find button">
+<button name="action" value="draft">Черновик ответа клиенту</button>
+<button name="action" value="codex">Собрать промпт для Кодекса (только из нового)</button>
+<textarea name="text" placeholder="Вопрос или уточнение для черновика"></textarea>
+<button class="primary" name="action" value="chat">Отправить ИИ</button><small class="htmx-indicator"> Обработка…</small></form></section>
+<aside>
+<h2>Файлы</h2>
+<form hx-post="{{url}}/files" hx-encoding="multipart/form-data" hx-target="#files"><input type="file" name="file" required><button>Загрузить</button></form>
+<div class="list" id="files" hx-get="{{url}}/files" hx-trigger="load"></div>
+<h2>Ждём от клиента</h2>
+<form hx-post="{{url}}/blockers" hx-target="#blockers"><input name="text" required placeholder="Открытый вопрос"><button>Добавить</button></form>
+<div id="blockers" hx-get="{{url}}/blockers" hx-trigger="load"></div>
+<h2>Решения</h2>
+<form hx-post="{{url}}/decisions" hx-target="#decisions"><input name="text" required placeholder="Новое решение"><button>Записать</button></form>
+<div class="list" id="decisions" hx-get="{{url}}/decisions" hx-trigger="load"></div></aside>
+</main><div role="alert" hidden></div></body></html>

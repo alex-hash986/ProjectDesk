@@ -1,0 +1,33 @@
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f6;color:#172b40;font:14px/1.5 "Segoe UI",sans-serif}
+header,strong,aside form{display:flex;align-items:center;gap:10px}
+header{height:70px;padding:0 2vw;background:#11283d;color:white;gap:3vw}
+strong{font-size:20px;letter-spacing:-.5px}
+i{background:#71e0c1;color:#103a39;border-radius:10px;padding:5px 9px;font: bold 16px/24px monospace}
+header small{margin-left:auto;color:#85e7cb}
+main{display:grid;grid-template-columns:1fr 1.22fr 1fr;gap:14px;padding:16px;height:calc(100dvh - 70px)}
+section,aside{background:white;border:1px solid #dae3ea;border-radius:16px;padding:18px;min-width:0;overflow:auto}
+section{display:flex;flex-direction:column;gap:10px}
+h2{font-size:18px;margin:0;letter-spacing:-.3px}
+aside h2{margin:22px 0 10px}aside h2:first-child{margin-top:0}
+.feed{flex:1;min-height:120px;overflow:auto}
+article,.row{padding:12px 0;border-bottom:1px solid #e4eaf1;overflow-wrap:anywhere}
+small,p{color:#60758a}small{font-size:12px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:9px 0}
+.question{background:#eef4fb;padding:12px;border-radius:10px;font-weight:600}
+button,input,textarea,select{border:1px solid #d6e0e9;border-radius:8px;background:white;font:inherit;padding:9px;color:inherit;min-width:0}
+select{color:#14334d;max-width:50vw}
+textarea,input{width:100%;background:#f7f9fc}
+textarea{resize:vertical;min-height:76px;margin-top:6px}
+button{font-size:12px;font-weight:600;cursor:pointer;padding:7px 9px;margin:3px 0}
+button:hover,.active{background:#dff6f1;color:#006356;border-color:#91d4c5}
+.primary{background:#086e64;color:white;padding:10px 16px;font-size:14px}
+.list{max-height:24vh;overflow:auto}
+[role=alert]{position:fixed;bottom:20px;left:10%;background:#932e34;color:white;padding:14px;border-radius:10px;max-width:80%}
+@media(max-width:920px){main{display:block;height:auto}section,aside{margin-bottom:12px}section{height:80vh}header small,i{display:none}}
+.htmx-indicator { display: none; }
+.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline-block; }
+aside form input { min-width: 0; flex: 1; }
+aside form button { flex: 0 0 auto; white-space: nowrap; }
+#files .row { overflow-wrap: anywhere; }
+#assistant-error { padding: 10px; color: #79450a; background: #fff4d9; border-radius: 8px; overflow-wrap: anywhere; }

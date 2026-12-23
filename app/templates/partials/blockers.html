@@ -1,0 +1,1 @@
+{% for row in rows %}<div class="row">{{row.text}} <button hx-post="/p/{{p.id}}/blockers/{{row.id}}/close" hx-target="#blockers">Закрыто</button></div>{% else %}<p>Нет открытых вопросов</p>{% endfor %}
