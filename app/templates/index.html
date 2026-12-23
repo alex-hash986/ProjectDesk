@@ -52,8 +52,15 @@
 <div><small>Модель для диалога и черновиков · {{model}}</small></div></form></section>
 <aside>
 <h2>Файлы</h2>
-<form hx-post="{{url}}/files" hx-encoding="multipart/form-data" hx-target="#files"><input type="file" name="file" required><button>Загрузить</button></form>
+<form class="file-upload" hx-post="{{url}}/files" hx-encoding="multipart/form-data" hx-target="#files"><input type="file" name="file" required>
+  <select name="category" aria-label="Категория загрузки">
+    {% for key, title in categories.items() %}<option value="{{key}}">{{title}}</option>{% endfor %}
+  </select>
+  <button>Загрузить</button>
+</form>
 <div class="list" id="files" hx-get="{{url}}/files" hx-trigger="load, refreshFiles"></div>
+<h2>Ссылки <a class="export-links" href="{{url}}/links.md" download>Скачать links.md</a></h2>
+<div class="list" id="links" hx-get="{{url}}/links" hx-trigger="load"></div>
 <h2>Ждём от клиента</h2>
 <form hx-post="{{url}}/blockers" hx-target="#blockers"><input name="text" required placeholder="Открытый вопрос"><button>Добавить</button></form>
 <div id="blockers" hx-get="{{url}}/blockers" hx-trigger="load"></div>

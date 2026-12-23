@@ -208,9 +208,7 @@ def test_document_and_collision(connected, monkeypatch):
     client.download_media = AsyncMock(side_effect=download)
     deliver_file(web, client, attachment())
     (saved,) = downloaded()
-    assert saved.parent == Path(
-        db.project(1)["downloads_path"]
-    ) / datetime.now().strftime("%Y-%m")
+    assert saved.parent == Path(db.project(1)["downloads_path"]) / "_inbox"
     assert saved.name == "estimate.pdf" and saved.read_bytes() == b"1234"
     notify.assert_any_call("file_received", 1, path=saved)
     assert "estimate.pdf" in web.get("/p/1/files").text
@@ -362,3 +360,14 @@ def test_telethon_cached_photo(connected):
     deliver_file(web, client, msg)
     assert texts() == ["[Файл: photo_44.jpg]"]
     assert downloaded()[0].read_bytes() == b"cached"
+
+
+def test_hidden_telegram_link(connected):
+    web, client = connected
+    msg = message(77, "Прайс")
+    url = "https://example.org/price"
+    msg.entities = [SimpleNamespace(url=url)]
+    deliver_file(web, client, msg)
+    assert url in web.get(CHAT + "/messages").text
+    response = web.post("/p/1/links", data={"mid": 1, "url": url})
+    assert "Прайс" in response.text and url in response.text

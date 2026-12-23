@@ -1,0 +1,8 @@
+{% if notice %}<small role="status">{{notice}}</small>{% endif %}
+{% for row in rows %}
+<div class="row">
+  <small>{{categories[row.category]}} · {{row.created[:10]}}</small>
+  <a href="{{row.url}}" target="_blank" rel="noopener noreferrer">{{row.url}}</a>
+  {% if row.comment %}<div>{{row.comment}}</div>{% endif %}
+</div>
+{% else %}<small>Сохраняйте ссылки из сообщений в чате.</small>{% endfor %}

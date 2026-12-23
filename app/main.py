@@ -10,7 +10,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.adapters.channels.telegram_bot import Telegram
 from app.adapters.channels.telethon_client import TelethonClient
 from app.db import BASE, init
-from app.routers import assistant, chat, decisions, files, projects
+from app.routers import assistant, chat, decisions, files, links, projects
 
 
 @asynccontextmanager
@@ -61,6 +61,7 @@ async def disk_error(request, e):
 
 app.mount("/static", StaticFiles(directory=BASE / "static"))
 app.include_router(projects.router)
+app.include_router(files.router, prefix="/projects/{project_id}")
 app.include_router(chat.telegram_router, prefix="/projects/{project_id}/chat")
-for module in [chat, assistant, files, decisions]:
+for module in [chat, assistant, files, links, decisions]:
     app.include_router(module.router, prefix="/p/{project_id}")

@@ -7,6 +7,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from app.adapters.llm.base import provider
 from app.db import WORK_STATUSES, connect, project, render, templates
+from app.services.file_storage import CATEGORIES
 from app.services.focus_sync import read_focus
 from app.services.gemini_context import build_context
 
@@ -36,6 +37,7 @@ def dashboard(request: Request, p=Depends(project)):
             context={
                 "p": p,
                 "statuses": WORK_STATUSES,
+                "categories": CATEGORIES,
                 "projects": c.execute(
                     "SELECT * FROM projects WHERE is_active=1 ORDER BY id"
                 ).fetchall(),

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from app.db import clean, connect, project, render
+from app.routers.links import LINK_CATEGORIES, extract_urls
 from app.services.events import emit
 
 router = APIRouter()
@@ -53,6 +54,8 @@ def fragment(request, p, q, notice="", revision=""):
         revision=version,
         latest_incoming=stats[3] or 0,
         rows=[r for r in rows if q.casefold() in r["text"].casefold()],
+        extract_urls=extract_urls,
+        link_categories=LINK_CATEGORIES,
         selected=stats[2] or 0,
         fresh=stats[1] or 0,
     )

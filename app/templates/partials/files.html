@@ -1,1 +1,29 @@
-<small>{{notice}}</small>{% for row in rows %}<div class="row" title="{{row}}">{{row}}</div>{% else %}<p>Файлов пока нет</p>{% endfor %}
+{% macro file_row(label, source, name) %}
+{% if source %}
+<form class="file-row" hx-post="/projects/{{p.id}}/files/move" hx-target="#files" hx-disabled-elt="find button">
+  <span title="{{label}}">{{label}}</span>
+  <input type="hidden" name="source" value="{{source}}">
+  <input type="hidden" name="name" value="{{name}}">
+  <select name="category" aria-label="Переместить {{name}} в">
+    {% for key, title in categories.items() if key != source %}
+    <option value="{{key}}">{{title}}</option>
+    {% endfor %}
+  </select>
+  <button title="Переместить {{name}}" aria-label="Переместить {{name}}">→</button>
+</form>
+{% else %}<div class="row">{{label}}</div>{% endif %}
+{% endmacro %}
+{% if notice %}<small role="status">{{notice}}</small>{% endif %}
+{% for key, title in categories.items() %}
+<details {% if key == active %}open{% endif %}>
+  <summary title="{{key}}">{{title}} <small>{{groups[key]|length}}</small></summary>
+  {% for name in groups[key] %}{{file_row(name, key, name)}}
+  {% else %}<small>Файлов пока нет</small>{% endfor %}
+</details>
+{% endfor %}
+{% if legacy %}
+<details {% if active not in categories %}open{% endif %}>
+  <summary>Другие папки <small>{{legacy|length}}</small></summary>
+  {% for label, source, name in legacy %}{{file_row(label, source, name)}}{% endfor %}
+</details>
+{% endif %}

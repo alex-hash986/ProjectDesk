@@ -5,4 +5,16 @@
 <div hx-target="#chat" hx-include="#q">
 <button class="{{'active' if r.fresh}}" hx-post="/p/{{p.id}}/chat/{{r.id}}/fresh">{{'🟠 В задачу Codex' if r.fresh else '✅ Обработано'}}</button>
 <button class="{{'active' if r.selected}}" aria-pressed="{{'true' if r.selected else 'false'}}" hx-post="/p/{{p.id}}/chat/{{r.id}}/selected">{{'✓ ' if r.selected}}🧠 В Gemini</button>
-<button hx-post="/p/{{p.id}}/decisions" hx-vals='{"mid":{{r.id}}}' hx-target="#decisions">📌 В решения</button></div></article>{% else %}<p>Сообщений нет</p>{% endfor %}
+<button hx-post="/p/{{p.id}}/decisions" hx-vals='{"mid":{{r.id}}}' hx-target="#decisions">📌 В решения</button></div>
+{% for url in extract_urls(r.text) %}
+<form class="save-link" hx-post="/p/{{p.id}}/links" hx-target="#links" hx-disabled-elt="find button">
+  <input type="hidden" name="mid" value="{{r.id}}">
+  <input type="hidden" name="url" value="{{url}}">
+  <a href="{{url}}" target="_blank" rel="noopener noreferrer" title="{{url}}">{{url}}</a>
+  <select name="category" aria-label="Категория ссылки">
+    {% for key, title in link_categories.items() %}<option value="{{key}}">{{title}}</option>{% endfor %}
+  </select>
+  <button>В ссылки</button>
+</form>
+{% endfor %}
+</article>{% else %}<p>Сообщений нет</p>{% endfor %}

@@ -63,3 +63,19 @@ button:disabled{cursor:wait;opacity:.65}
 .context-actions button{flex:1 1 145px}
 #copy-result{font-weight:600;color:#086e64}
 #copy-result.error{color:#932e34}
+.file-upload{flex-wrap:wrap;gap:4px}
+aside .file-upload input{flex:1 0 100%;max-width:100%}
+.file-upload select{flex:1}
+.file-row,.save-link{display:flex;align-items:center;gap:5px;font-size:13px}
+.file-row span,.save-link a{flex:1;min-width:0;overflow-wrap:anywhere}
+.file-row select,.save-link select,.file-upload select{font-size:12px;padding:5px}
+.file-row select{width:40%}
+.save-link a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.save-link button{white-space:nowrap}
+#files{max-height:32vh}
+#files summary{border-bottom:1px solid #e4eaf1;cursor:pointer;font-weight:600;padding:4px 0}
+#files summary small{float:right}
+#files details[open] summary,#files [role=status],#links [role=status],.save-link a,#links a,.export-links{color:#086e64}
+.export-links{float:right;font-size:12px;font-weight:400;letter-spacing:normal;margin-top:5px}
+#links a{display:block}
+#links .row{padding:5px 0}

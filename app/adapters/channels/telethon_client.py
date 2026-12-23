@@ -9,7 +9,7 @@ from telethon.sessions import SQLiteSession
 
 from app.db import BASE, connect
 from app.services.events import emit
-from app.services.file_storage import publish, stage, validate_upload
+from app.services.file_storage import INBOX, publish, stage, validate_upload
 
 log = logging.getLogger(__name__)
 
@@ -61,8 +61,18 @@ def pending_project(pid, binding, mid):
         ).fetchone()
 
 
+def message_text(msg):
+    # В raw_text нет адресов, спрятанных за текстом Telegram.
+    text = msg.raw_text or ""
+    for entity in getattr(msg, "entities", None) or ():
+        url = getattr(entity, "url", None)
+        if url and url.lower().startswith(("https://", "http://")) and url not in text:
+            text += f"\n{url}"
+    return text
+
+
 def annotated(msg, label):
-    return f"{(msg.raw_text or '').rstrip()}\n[{label}]".lstrip("\n")
+    return f"{message_text(msg).rstrip()}\n[{label}]".lstrip("\n")
 
 
 def save(pid, binding, msg, *, text=None, temp=None, name=None):
@@ -77,7 +87,7 @@ def save(pid, binding, msg, *, text=None, temp=None, name=None):
                    ON CONFLICT(project_id,external_message_id)
                    WHERE external_message_id IS NOT NULL DO NOTHING""",
                 (
-                    msg.raw_text if text is None else text,
+                    message_text(msg) if text is None else text,
                     str(msg.id),
                     "out" if msg.out else "in",
                     int(not msg.out),
@@ -130,7 +140,7 @@ class Download:
         self.temp = None
 
     def start(self, project, name):
-        self.temp = stage(project, name)
+        self.temp = stage(project, name, INBOX)
 
     def write(self, data):
         if self.size + len(data) > self.limit:

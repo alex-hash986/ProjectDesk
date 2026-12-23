@@ -53,6 +53,12 @@ copyGemini.addEventListener('click', async () => {
   }
 });
 
+document.body.addEventListener('change', ({target}) => {
+  if (target.matches('.save-link select')) {
+    target.form.querySelector('button').textContent = 'В ссылки';
+  }
+});
+
 let timer;
 document.body.addEventListener('htmx:configRequest', ({detail:d}) => {
   if (d.target.id !== 'decisions' || d.verb !== 'post') return;
@@ -89,6 +95,11 @@ document.body.addEventListener('htmx:afterRequest', ({detail:d}) => {
   if (d.target.id === 'chat' && d.elt.closest('#chat-compose')) {
     const input = document.querySelector('#chat-compose textarea');
     if (input.value === d.requestConfig.parameters.text) input.value = '';
+    d.target.scrollTop = 0;
+    return;
+  }
+  if (d.target.id === 'links' && d.elt.matches('.save-link')) {
+    d.elt.querySelector('button').textContent = 'Сохранено';
     d.target.scrollTop = 0;
     return;
   }

@@ -62,6 +62,13 @@ def init():
         c.executescript("""
         CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT,slug TEXT UNIQUE,root_path TEXT,downloads_path TEXT,status_file TEXT,decisions_file TEXT,client_name TEXT,is_active INTEGER DEFAULT 1);
         CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY,project_id INTEGER REFERENCES projects,text TEXT,selected INTEGER DEFAULT 0,fresh INTEGER DEFAULT 1,created TEXT DEFAULT (datetime('now','localtime')));
+        CREATE TABLE IF NOT EXISTS project_links(
+            id INTEGER PRIMARY KEY,
+            project_id INTEGER NOT NULL REFERENCES projects(id),
+            url TEXT NOT NULL, category TEXT NOT NULL, comment TEXT NOT NULL,
+            created TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            UNIQUE(project_id,url)
+        );
         CREATE TABLE IF NOT EXISTS turns(id INTEGER PRIMARY KEY,project_id INTEGER REFERENCES projects,question TEXT,answer TEXT,kind TEXT,created TEXT DEFAULT (datetime('now','localtime')));
         CREATE TABLE IF NOT EXISTS blockers(id INTEGER PRIMARY KEY,project_id INTEGER REFERENCES projects,text TEXT,closed INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY,project_id INTEGER REFERENCES projects,text TEXT,created TEXT DEFAULT (datetime('now','localtime')));
