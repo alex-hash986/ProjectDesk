@@ -18,9 +18,10 @@ main{display:grid;grid-template-columns:1fr 1.22fr 1fr;gap:14px;padding:16px;min
 #focus-bar select:has([value=waiting_client]:checked){border-left-color:#da9000}
 #focus-bar select:has([value=paused]:checked){border-left-color:#c35252}
 #focus-bar select:has([value=done]:checked){border-left-color:#159669}
-.focus-actions{display:grid;grid-template-columns:auto auto;column-gap:8px;width:258px}
-.focus-actions small{grid-column:1/-1}
-.focus-actions span{float:right;color:#086e64;font-weight:600}
+.focus-actions{display:flex;flex-wrap:wrap;column-gap:8px;width:min(100%,340px)}
+.focus-actions button{flex:1 0 auto;white-space:nowrap}
+.focus-actions small{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 6px;width:100%}
+.focus-actions span{color:#086e64;font-weight:600}
 #status-preview{width:min(760px,92vw);max-height:80dvh;border:0;border-radius:16px;color:inherit;padding:0 20px 12px}
 #status-preview::backdrop{background:#11283d80}
 #status-preview form{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:white;padding:10px 0;border-bottom:1px solid #dae3ea}

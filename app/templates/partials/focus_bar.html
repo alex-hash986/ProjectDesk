@@ -1,5 +1,5 @@
 <form id="focus-bar" hx-post="/projects/{{p.id}}/focus" hx-swap="outerHTML"
-      hx-disabled-elt="find select, find [name=current_task], find [name=next_step], find [name=due_date], find [type=submit]"
+      hx-disabled-elt="#focus-bar select, #focus-bar input, #focus-bar button"
       oninput="this.querySelector('[role=status]').hidden=true">
   <label>Статус
     <select name="work_status">
@@ -19,9 +19,11 @@
   </label>
   <div class="focus-actions">
     <small>Обновлено: {{p.focus_updated_at[:16] if p.focus_updated_at else '—'}}
-      <span role="status">{% if saved %}Сохранено{% endif %}</span>
+      <span role="status">{{message}}</span>
     </small>
     <button type="submit" class="primary">Сохранить</button>
+    <button type="button" hx-post="/projects/{{p.id}}/focus/refresh" hx-target="#focus-bar"
+            hx-swap="outerHTML" hx-params="none" title="Прочитать фокус из STATUS.md">Обновить</button>
     <button type="button" hx-get="/projects/{{p.id}}/status-preview" hx-target="#status-content"
             hx-swap="innerHTML" hx-disabled-elt="this" aria-haspopup="dialog">STATUS.md</button>
   </div>

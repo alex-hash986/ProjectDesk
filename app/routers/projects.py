@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date
 from pathlib import Path
 
@@ -6,6 +7,7 @@ from fastapi.responses import RedirectResponse
 
 from app.adapters.llm.base import provider
 from app.db import WORK_STATUSES, connect, project, render, templates
+from app.services.focus_sync import read_focus
 
 router = APIRouter()
 
@@ -69,7 +71,35 @@ def save_focus(
         ).fetchone()
     if not updated:
         raise HTTPException(404, "Проект не найден")
-    return render(request, updated, "focus_bar", statuses=WORK_STATUSES, saved=True)
+    return render(
+        request, updated, "focus_bar", statuses=WORK_STATUSES, message="Сохранено"
+    )
+
+
+def _refresh_focus(p):
+    fields, message = read_focus(p["status_file"])
+    if not fields:
+        return p, message
+    # Column names come only from the parser's fixed field map.
+    assignments = ", ".join(f"{key}=?" for key in fields)
+    changes = " OR ".join(f"{key} IS NOT ?" for key in fields)
+    with connect() as c:
+        updated = c.execute(
+            f"""UPDATE projects SET {assignments}, focus_updated_at=datetime('now','localtime')
+                WHERE id=? AND is_active=1 AND ({changes}) RETURNING *""",
+            (*fields.values(), p["id"], *fields.values()),
+        ).fetchone()
+    if not updated:
+        return project(p["id"]), "Новых данных не найдено"
+    return updated, "Обновлено из STATUS.md"
+
+
+@router.post("/projects/{project_id}/focus/refresh")
+async def refresh_focus(request: Request, p=Depends(project)):
+    updated, message = await asyncio.to_thread(_refresh_focus, p)
+    return render(
+        request, updated, "focus_bar", statuses=WORK_STATUSES, message=message
+    )
 
 
 @router.get("/projects/{project_id}/status-preview")
