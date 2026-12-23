@@ -10,6 +10,14 @@ document.body.addEventListener('htmx:configRequest', ({detail:d}) => {
   d.parameters.op_id = d.elt.dataset.operation;
 });
 document.body.addEventListener('htmx:responseError', ({detail}) => {
+  if (detail.target.id === 'focus-bar' && detail.xhr.status === 404 &&
+      detail.elt.getAttribute('hx-post')?.endsWith('/focus/refresh') &&
+      detail.xhr.responseText.includes('"Not Found"')) {
+    const status = detail.target.querySelector('[role=status]');
+    status.textContent = 'Перезапустите сервер ProjectDesk и обновите страницу';
+    status.hidden = false;
+    return;
+  }
   if (detail.target.id === 'assistant') {
     const error = document.getElementById('assistant-error');
     error.textContent = detail.xhr.responseText;

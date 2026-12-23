@@ -111,4 +111,6 @@ def read_focus(status_file: str) -> tuple[dict[str, str], str]:
     except (OSError, ValueError):
         return {}, "Не удалось прочитать STATUS.md"
     fields = parse_focus(text)
-    return fields, "" if fields else "Блок фокуса в STATUS.md не найден"
+    if not fields:
+        return {}, "Блок фокуса в STATUS.md не найден. Заполните поля вручную."
+    return fields, ""
