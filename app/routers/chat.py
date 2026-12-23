@@ -1,9 +1,16 @@
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+import asyncio
+import hashlib
+import logging
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi.responses import Response
 
 from app.db import clean, connect, project, render
 from app.services.events import emit
 
 router = APIRouter()
+telegram_router = APIRouter()
+log = logging.getLogger(__name__)
 
 
 def receive(pid, text):
@@ -14,26 +21,112 @@ def receive(pid, text):
     emit("message_received", pid, message_id=mid)
 
 
-@router.get("/chat")
-def chat(request: Request, p=Depends(project), q: str = ""):
+def unavailable(p, tg):
+    if not (p["tg_chat_id"] or "").strip():
+        return "Не задан tg_chat_id"
+    return tg.status
+
+
+def fragment(request, p, q, notice="", revision=""):
+    status = unavailable(p, request.app.state.telegram)
     with connect() as c:
+        c.execute("BEGIN")
+        stats = c.execute(
+            """SELECT group_concat(id || fresh || selected),sum(fresh),sum(selected)
+               FROM messages WHERE project_id=?""",
+            (p["id"],),
+        ).fetchone()
+        version = hashlib.sha256(repr((tuple(stats), q, status)).encode()).hexdigest()
+        if revision == version:
+            return Response(status_code=204)
         rows = c.execute(
-            "SELECT * FROM messages WHERE project_id=? ORDER BY id DESC", (p["id"],)
+            "SELECT * FROM messages WHERE project_id=? ORDER BY created DESC,id DESC",
+            (p["id"],),
         ).fetchall()
     return render(
         request,
         p,
         "chat",
+        notice=notice or status,
+        revision=version,
         rows=[r for r in rows if q.casefold() in r["text"].casefold()],
-        selected=sum(r["selected"] for r in rows),
-        fresh=sum(r["fresh"] for r in rows),
+        selected=stats[2] or 0,
+        fresh=stats[1] or 0,
     )
 
 
+@router.get("/chat")
+@telegram_router.get("/messages")
+def chat(request: Request, p=Depends(project), q: str = "", revision: str = ""):
+    return fragment(request, p, q, revision=revision)
+
+
+def sync_notice(count):
+    if not count:
+        return "Новых сообщений нет"
+    ending = "новых сообщений"
+    if count % 100 not in range(11, 15):
+        if count % 10 == 1:
+            ending = "новое сообщение"
+        elif count % 10 in (2, 3, 4):
+            ending = "новых сообщения"
+    return f"Загружено {count} {ending}"
+
+
+@telegram_router.post("/sync-telegram")
+async def sync_telegram(
+    request: Request,
+    p=Depends(project),
+    q: str = Form(""),
+    limit: int | None = Form(None, gt=0),
+    query_limit: int | None = Query(None, alias="limit", gt=0),
+):
+    tg = request.app.state.telegram
+    notice = unavailable(p, tg)
+    if not notice:
+        try:
+            count = limit or query_limit or tg.limit
+            async with asyncio.timeout(45):
+                added = await tg.fetch_recent_messages(
+                    p["tg_chat_id"], count, project_id=p["id"]
+                )
+            notice = sync_notice(added)
+        except Exception as exc:  # noqa: BLE001 - не выводим данные Telegram в лог
+            log.warning("Ошибка загрузки Telegram (%s)", type(exc).__name__)
+            notice = "Не удалось загрузить сообщения · проверьте чат и связь с Telegram"
+    return await asyncio.to_thread(fragment, request, p, q, notice)
+
+
+@telegram_router.post("/send-telegram")
+async def send_telegram(
+    request: Request,
+    text: str = Form(max_length=4096),
+    q: str = Form(""),
+    recipient: str = Form(),
+    p=Depends(project),
+):
+    tg = request.app.state.telegram
+    problem = unavailable(p, tg)
+    if problem:
+        raise HTTPException(409, problem)
+    if recipient != p["tg_chat_id"]:
+        raise HTTPException(409, "Чат изменился · обновите страницу")
+    reply = clean(text)
+    try:
+        async with asyncio.timeout(45):
+            notice = await tg.send_reply(p["id"], recipient, reply)
+    except Exception as exc:
+        log.warning("Ошибка отправки Telegram (%s)", type(exc).__name__)
+        raise HTTPException(
+            502, "Отправка не подтверждена · проверьте чат перед повтором"
+        ) from exc
+    return await asyncio.to_thread(fragment, request, p, q, notice)
+
+
 @router.post("/chat")
-def add(request: Request, text: str = Form(), p=Depends(project)):
+def add(request: Request, text: str = Form(), p=Depends(project), q: str = Form("")):
     receive(p["id"], text)
-    return chat(request, p)
+    return chat(request, p, q)
 
 
 @router.post("/chat/{mid}/{flag}")

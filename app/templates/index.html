@@ -14,9 +14,26 @@
 </dialog>
 <main>
 <section><h2>Чат с клиентом</h2><small>{{p.client_name}}</small>
-<input type="search" placeholder="Поиск по переписке" name="q" id="q" hx-get="{{url}}/chat" hx-trigger="input changed delay:250ms" hx-target="#chat">
-<div class="feed" id="chat" hx-get="{{url}}/chat" hx-trigger="load, refreshChat from:body" hx-include="#q"></div>
-<form hx-post="{{url}}/chat" hx-target="#chat"><textarea required name="text" placeholder="Вставьте сообщение клиента"></textarea><button class="primary">Добавить сообщение</button></form></section>
+{% set tg_url='/projects/' ~ p.id ~ '/chat' %}
+<div class="tg-controls">
+  <select id="tg-limit" name="limit" aria-label="Количество сообщений Telegram">
+    {% for n in ([10,20,50,tg_limit]|unique|sort) %}<option {{'selected' if n==tg_limit}}>{{n}}</option>{% endfor %}
+  </select>
+  <button hx-post="{{tg_url}}/sync-telegram" hx-target="#chat" hx-include="#q,#tg-limit"
+          hx-disabled-elt="this">Загрузить из TG</button>
+  <small class="htmx-indicator">Загрузка…</small>
+</div>
+<input type="search" placeholder="Поиск по переписке" name="q" id="q" hx-get="{{tg_url}}/messages" hx-trigger="input changed delay:250ms" hx-target="#chat" hx-sync="this:replace">
+<div class="feed" id="chat" hx-get="{{tg_url}}/messages" hx-trigger="load, every 5s, refreshChat from:body" hx-include="#q,#chat [name=revision]" hx-sync="#q:drop"></div>
+<form id="chat-compose" hx-post="{{url}}/chat" hx-target="#chat" hx-include="#q">
+  <textarea required name="text" placeholder="Ответ в Telegram или сообщение клиента для локального добавления"></textarea>
+  <button>Добавить локально</button>
+  {% if p.tg_chat_id %}
+  <input type="hidden" name="recipient" value="{{p.tg_chat_id}}">
+  <button type="button" class="primary" hx-post="{{tg_url}}/send-telegram" hx-disabled-elt="this"
+          hx-confirm="Отправить ответ в Telegram · {{p.client_name}} ({{p.tg_chat_id}})?">Отправить в TG</button>
+  {% endif %}
+</form></section>
 <section><h2>ИИ-помощник</h2><small>{{model}} · STATUS.md и журнал решений</small>
 <div id="assistant-error" role="status" {% if not setup_hint %}hidden{% endif %}>{{setup_hint}}</div>
 <div class="feed" id="assistant" hx-get="{{url}}/assistant" hx-trigger="load"></div>

@@ -39,6 +39,7 @@ def dashboard(request: Request, p=Depends(project)):
                     "SELECT * FROM projects WHERE is_active=1 ORDER BY id"
                 ).fetchall(),
                 "model": model,
+                "tg_limit": request.app.state.telegram.limit,
                 "setup_hint": hint,
             },
         )

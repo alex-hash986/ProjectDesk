@@ -1,0 +1,168 @@
+import asyncio
+import re
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db
+from app.adapters.channels import telethon_client as tg
+from app.main import app
+from app.tg_login import bind
+
+CHAT = "/projects/1/chat"
+
+
+def message(mid, text, out=False):
+    return SimpleNamespace(id=mid, raw_text=text, out=out, date=datetime.now(UTC))
+
+
+def rows():
+    with db.connect() as c:
+        return [
+            tuple(r)
+            for r in c.execute(
+                "SELECT project_id,external_message_id,sender_direction,fresh FROM messages ORDER BY id"
+            )
+        ]
+
+
+@pytest.fixture
+def connected(tmp_path, monkeypatch):
+    monkeypatch.setenv("ENABLE_TELETHON", "true")
+    monkeypatch.setenv("TG_SYNC_LIMIT", "2")
+    (tmp_path / "test.session").touch()
+    client = Mock()
+    client.connect = AsyncMock()
+    client.is_user_authorized = AsyncMock(return_value=True)
+    client.disconnect = AsyncMock()
+    client.run_until_disconnected = asyncio.Event().wait
+    monkeypatch.setattr(tg, "create_client", AsyncMock(return_value=client))
+    with TestClient(app) as web:
+        bind("demo", 101)
+        with db.connect() as c:
+            db.add_project(c, "Two", "two", tmp_path, "Test")
+            c.execute("UPDATE projects SET tg_chat_id='@Second' WHERE id=2")
+        assert app.state.telegram.client is client
+        yield web, client
+    client.disconnect.assert_awaited()
+
+
+def test_sync_and_poll(connected, monkeypatch):
+    web, client = connected
+    notify = Mock()
+    monkeypatch.setattr(tg, "emit", notify)
+
+    async def history(chat_id, limit):
+        assert chat_id == 101
+        yield message(4, None)
+        yield message(3, "ответ", True)
+        yield message(2, "запрос")
+        yield message(1, "старое")
+
+    client.iter_messages = history
+    page = web.get("/p/1").text
+    assert "every 5s" in page and "Отправить в TG" in page
+    url = CHAT + "/sync-telegram"
+    assert "Загружено 2" in web.post(url).text
+    assert "Новых сообщений нет" in web.post(url).text
+    assert rows() == [(1, "2", "in", 1), (1, "3", "out", 0)]
+    notify.assert_called_once_with("message_received", 1, message_id=1)
+    assert "ответ" not in web.get("/projects/2/chat/messages").text
+    params = {"q": "ЗАП"}
+    fragment = web.get(CHAT + "/messages", params=params).text
+    assert (
+        "запрос" in fragment and "ответ" not in fragment and "textarea" not in fragment
+    )
+    params["revision"] = re.search('name="revision" value="(.*?)"', fragment)[1]
+    assert web.get(CHAT + "/messages", params=params).status_code == 204
+    assert "Загружено 1 новое сообщение" in web.post(url, data={"limit": 3}).text
+    assert web.get(CHAT + "/messages", params=params).status_code == 200
+
+
+def test_listener_isolation_and_duplicates(connected, monkeypatch):
+    web, client = connected
+    notify = Mock()
+    monkeypatch.setattr(tg, "emit", notify)
+    handler, event_filter = client.add_event_handler.call_args.args
+    assert event_filter.incoming
+
+    def deliver(chat_id, username=None, out=False):
+        event = SimpleNamespace(
+            message=message(7, f"from-{chat_id}", out),
+            chat_id=chat_id,
+            get_chat=AsyncMock(return_value=SimpleNamespace(username=username)),
+        )
+        web.portal.call(handler, event)
+
+    deliver(999)
+    deliver(101, out=True)
+    deliver(101)
+    deliver(101)
+    deliver(202, "second")
+    assert rows() == [(1, "7", "in", 1), (2, "7", "in", 1)]
+    assert notify.call_count == 2
+    history = web.get(CHAT + "/messages").text
+    assert "from-101" in history and "from-202" not in history
+
+
+def test_send(connected):
+    web, client = connected
+    client.send_message = AsyncMock(return_value=message(8, "**текст**", True))
+    data = {"text": "**текст**", "recipient": "101"}
+    url = CHAT + "/send-telegram"
+    assert web.post(url, data=dict(data, recipient="202")).status_code == 409
+    client.send_message.assert_not_awaited()
+    assert "Отправлено в Telegram" in web.post(url, data=data).text
+    client.send_message.assert_awaited_once_with(
+        101, "**текст**", parse_mode=None, link_preview=False
+    )
+    assert rows() == [(1, "8", "out", 0)]
+    client.send_message.side_effect = ConnectionError()
+    assert web.post(url, data=data).status_code == 502
+    assert len(rows()) == 1
+
+
+@pytest.mark.parametrize(
+    "enabled,expected",
+    [("false", "Telethon выключен"), ("true", "Нет сессии Telegram")],
+)
+def test_unavailable(monkeypatch, enabled, expected):
+    monkeypatch.setenv("ENABLE_TELETHON", enabled)
+    factory = AsyncMock()
+    monkeypatch.setattr(tg, "create_client", factory)
+    with TestClient(app) as web:
+        assert "Не задан tg_chat_id" in web.post(CHAT + "/sync-telegram").text
+        bind("demo", 101)
+        assert expected in web.post(CHAT + "/sync-telegram").text
+        assert (
+            web.post(
+                CHAT + "/send-telegram", data={"recipient": "101", "text": "test"}
+            ).status_code
+            == 409
+        )
+        assert "local" in web.post("/p/1/chat", data={"text": "local"}).text
+    factory.assert_not_called()
+
+
+def test_start_failure(tmp_path, monkeypatch):
+    monkeypatch.setenv("ENABLE_TELETHON", "true")
+    (tmp_path / "test.session").touch()
+    monkeypatch.setattr(tg, "create_client", AsyncMock(side_effect=ConnectionError()))
+    with TestClient(app) as web:
+        bind("demo", 101)
+        assert "Нет связи с Telegram" in web.get(CHAT + "/messages").text
+        assert web.get("/p/1").status_code == 200
+
+
+def test_legacy_messages():
+    with db.connect() as c:
+        c.execute(
+            "CREATE TABLE messages(id INTEGER PRIMARY KEY,project_id INTEGER,text TEXT, fresh INTEGER,selected INTEGER)"
+        )
+        c.execute("INSERT INTO messages VALUES(1,1,'legacy',1,0)")
+    db.init()
+    db.init()
+    assert rows() == [(1, None, "in", 1)]

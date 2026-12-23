@@ -18,6 +18,9 @@ build/
 dist/
 *.py[cod]
 data/
+data/*.session
+*.session
+*.session-*
 *.log
 *.egg-info/
 __pycache__/

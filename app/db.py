@@ -77,9 +77,24 @@ def init():
             "next_step": "TEXT NOT NULL DEFAULT ''",
             "due_date": "TEXT NOT NULL DEFAULT ''",
             "focus_updated_at": "TEXT",
+            "tg_chat_id": "TEXT",
         }.items():
             if name not in columns:
                 c.execute(f"ALTER TABLE projects ADD COLUMN {name} {definition}")
+        columns = {row["name"] for row in c.execute("PRAGMA table_info(messages)")}
+        if "external_message_id" not in columns:
+            c.execute("ALTER TABLE messages ADD COLUMN external_message_id TEXT")
+        if "sender_direction" not in columns:
+            c.execute(
+                "ALTER TABLE messages ADD COLUMN sender_direction TEXT DEFAULT 'in'"
+            )
+        c.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS telegram_messages "
+            "ON messages(project_id,external_message_id) WHERE external_message_id IS NOT NULL"
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS chat_flags ON messages(project_id,fresh,selected)"
+        )
         columns = {row["name"] for row in c.execute("PRAGMA table_info(decisions)")}
         if "op_id" not in columns:
             c.execute("ALTER TABLE decisions ADD COLUMN op_id TEXT")

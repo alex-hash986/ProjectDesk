@@ -32,11 +32,16 @@ document.body.addEventListener('htmx:responseError', ({detail}) => {
 document.body.addEventListener('htmx:afterRequest', ({detail:d}) => {
   if (!d.successful) return;
   if (d.target.id === 'decisions') delete d.elt.dataset.payload;
+  if (d.target.id === 'chat' && d.elt.closest('#chat-compose')) {
+    const input = document.querySelector('#chat-compose textarea');
+    if (input.value === d.requestConfig.parameters.text) input.value = '';
+    d.target.scrollTop = 0;
+    return;
+  }
   if (d.elt.matches('form')) {
     if (d.target.id === 'assistant' && d.requestConfig.parameters.action !== 'codex') {
       document.getElementById('assistant-error').hidden = true;
     }
-    if (d.target.id === 'chat') document.querySelector('#q').value = '';
     const sent = d.requestConfig.parameters;
     if (sent.action !== 'codex' &&
         (d.target.id !== 'assistant' || d.elt.elements.namedItem('text').value === sent.text)) {

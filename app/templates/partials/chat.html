@@ -1,5 +1,7 @@
+<input type="hidden" name="revision" value="{{revision}}">
+{% if notice %}<small class="tg-notice" role="status">{{notice}}</small>{% endif %}
 <small>Новых {{fresh}} · В контексте {{selected}}</small>
-{% for r in rows %}<article><small>{{r.created}}</small><pre>{{r.text}}</pre>
+{% for r in rows %}<article class="msg-{{r.sender_direction}}"><small>{{'Вы' if r.sender_direction=='out' else 'Собеседник'}} · {{r.created}}</small><pre>{{r.text}}</pre>
 <div hx-target="#chat" hx-include="#q">
 <button class="{{'active' if r.fresh}}" hx-post="/p/{{p.id}}/chat/{{r.id}}/fresh">{{'Новое / Не учтено' if r.fresh else 'Учтено'}}</button>
 <button class="{{'active' if r.selected}}" hx-post="/p/{{p.id}}/chat/{{r.id}}/selected">{{'✓ В контексте ИИ' if r.selected else 'В контекст ИИ'}}</button>

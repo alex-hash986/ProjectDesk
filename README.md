@@ -63,7 +63,18 @@ Copy-Item .env.example .env
 
 По умолчанию настроен Google Gemini через OpenAI-совместимый API. Впишите ключ в OPENAI_API_KEY в файле .env в корне ProjectDesk. Модель выбирается в OPENAI_MODEL (gemini-3.5-flash-lite). После изменения .env перезапустите сервер. Без ключа диалог и черновики недоступны, сборка промпта для Кодекса работает локально. Для Ollama задайте OLLAMA_MODEL по результату ollama list. Для возврата к локальной модели задайте LLM_PROVIDER=ollama и OLLAMA_MODEL=devstral:24b. Для совместимого API установите LLM_PROVIDER=openai_compat, OPENAI_BASE_URL с префиксом версии, OPENAI_MODEL и при необходимости OPENAI_API_KEY. При выборе внешнего провайдера он получит весь описанный выше контекст.
 
-Для Telegram установите дополнительную зависимость командой `.\.venv\Scripts\python.exe -m pip install -e ".[telegram]"`. Задайте TG_TOKEN, числовой TG_OWNER_ID, TG_PROJECT_SLUG и ENABLE_TG_BOT=true. Адаптер принимает текстовые пересылки владельца в личном чате через polling. Для просмотра обновите страницу. По умолчанию бот выключен.
+## Чат Telegram через Telethon
+
+1. Остановите сервер. В локальном `.env` заполните `TG_API_ID` и `TG_API_HASH`, оставьте `ENABLE_TELETHON=false`.
+2. Из корня ProjectDesk запустите `.\.venv\Scripts\python.exe -m app.tg_login`. Введите телефон, код Telegram и при необходимости пароль 2FA. В списке 25 последних диалогов найдите нужный ID.
+3. Выполните `.\.venv\Scripts\python.exe -m app.tg_login --bind my-project 123456789`, заменив slug и ID. Подходит и `@username`. Команда сохраняет числовой ID, включая знак минус у групп. Проверьте имя в выводе. Привязка заменяет прежнюю, история проекта сохраняется.
+4. Задайте `ENABLE_TELETHON=true` и запустите сервер. Сессию `TG_SESSION_PATH=data/telegram.session` храните в секрете. Одновременно используйте только один процесс с этой сессией.
+
+«Загрузить из TG» получает последние текстовые сообщения в обоих направлениях (по умолчанию `TG_SYNC_LIMIT=20`). Новые входящие появляются автоматически в течение следующего цикла обновления (5 секунд). После перерыва в работе загрузите пропущенное кнопкой. «Отправить в TG» отправляет текст после подтверждения, «Добавить локально» записывает входящее только в ProjectDesk. Если отправка не подтверждена, перед повтором проверьте историю в Telegram.
+
+## Резервный бот
+
+Для бота установите дополнительную зависимость командой `.\.venv\Scripts\python.exe -m pip install -e ".[telegram]"`. Задайте TG_TOKEN, числовой TG_OWNER_ID, TG_PROJECT_SLUG и ENABLE_TG_BOT=true. Адаптер принимает текстовые пересылки владельца в личном чате через polling. По умолчанию бот выключен.
 
 - Новую модель реализуйте через LLM в app/adapters/llm и зарегистрируйте в provider(). Канал реализуйте через Channel и подключите в lifespan в app/main.py.
 - Для плагина вызовите subscribe из app/services/events.py при старте. Синхронный обработчик принимает project_id и именованные параметры события. Доступны message_received (message_id), file_received (path), decision_added (decision_id), prompt_built (kind).

@@ -51,3 +51,11 @@ aside form input { min-width: 0; flex: 1; }
 aside form button { flex: 0 0 auto; white-space: nowrap; }
 #files .row { overflow-wrap: anywhere; }
 #assistant-error { padding: 10px; color: #79450a; background: #fff4d9; border-radius: 8px; overflow-wrap: anywhere; }
+
+.tg-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tg-controls select{padding:5px;font-size:13px}
+.tg-notice{display:block;color:#086e64;font-weight:600}
+#chat article{padding:10px;border-left:3px solid #cadbeb}
+#chat .msg-out{background:#effaf7;border-color:#41aa98;margin-left:12px}
+#chat .msg-out small{color:#086e64}
+button:disabled{cursor:wait;opacity:.65}

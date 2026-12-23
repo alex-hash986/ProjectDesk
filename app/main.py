@@ -8,23 +8,27 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.adapters.channels.telegram_bot import Telegram
+from app.adapters.channels.telethon_client import TelethonClient
 from app.db import BASE, init
 from app.routers import assistant, chat, decisions, files, projects
 
 
 @asynccontextmanager
 async def lifespan(app):
-    init()
+    await asyncio.to_thread(init)
+    app.state.telegram = TelethonClient()
+    listener = app.state.telegram.start()
     task = None
     if os.getenv("ENABLE_TG_BOT", "false").lower() == "true":
         task = asyncio.create_task(Telegram().run())
     try:
         yield
     finally:
-        if task:
-            task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+        for running in (listener, task):
+            if running:
+                running.cancel()
+                with suppress(asyncio.CancelledError):
+                    await running
 
 
 app = FastAPI(lifespan=lifespan)
@@ -57,5 +61,6 @@ async def disk_error(request, e):
 
 app.mount("/static", StaticFiles(directory=BASE / "static"))
 app.include_router(projects.router)
+app.include_router(chat.telegram_router, prefix="/projects/{project_id}/chat")
 for module in [chat, assistant, files, decisions]:
     app.include_router(module.router, prefix="/p/{project_id}")
