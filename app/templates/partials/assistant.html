@@ -1,1 +1,11 @@
-{% for r in rows %}<article><small>{{r.created}}</small><pre class="question">{{r.question}}</pre><pre>{{r.answer}}</pre><button onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>this.textContent='Скопировано')">Копировать</button></article>{% else %}<p>Выберите сообщения слева или задайте вопрос по проекту.</p>{% endfor %}
+{% for r in rows %}
+<article>
+  <small>{{r.created}}</small>
+  <pre class="question">{{r.question}}</pre>
+  <pre class="answer">{{r.answer}}</pre>
+  <button type="button" class="copy-answer">Копировать</button>
+  {% if r.kind != 'codex' %}
+  <button type="button" class="to-draft">← В черновик ответа</button>
+  {% endif %}
+</article>
+{% else %}<p>Выберите сообщения слева или задайте вопрос по проекту.</p>{% endfor %}

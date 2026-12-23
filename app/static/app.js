@@ -33,6 +33,84 @@ async function copyText(text) {
   }
 }
 
+const exportPanel = document.getElementById('chat-export');
+const pasteMessages = document.getElementById('paste-messages');
+const question = document.getElementById('assistant-input');
+const transferStatus = document.getElementById('transfer-status');
+let transferTimer;
+let recentText = '';
+
+function showTransfer(message) {
+  clearTimeout(transferTimer);
+  transferStatus.textContent = message;
+  transferStatus.hidden = false;
+  transferTimer = setTimeout(() => transferStatus.hidden = true, 3000);
+}
+
+function appendText(field, text) {
+  field.value += (field.value && !field.value.endsWith('\n') ? '\n' : '') + text;
+  field.focus();
+  field.scrollTop = field.scrollHeight;
+}
+
+async function exportMessages(insert) {
+  const buttons = exportPanel.querySelectorAll('button');
+  buttons.forEach(button => button.disabled = true);
+  try {
+    const limit = exportPanel.querySelector('select').value;
+    const response = await fetch(exportPanel.dataset.url + '?limit=' + limit, {cache:'no-store'});
+    if (!response.ok) throw new Error('Ошибка экспорта');
+    const text = await response.text();
+    if (!text) return showTransfer('Сообщений нет');
+    recentText = text;
+    pasteMessages.disabled = false;
+    if (insert) appendText(question, text);
+    const count = Number(response.headers.get('X-Message-Count'));
+    const noun = {one:'сообщение', few:'сообщения', many:'сообщений'}[new Intl.PluralRules('ru').select(count)];
+    const notice = (insert ? 'Передано ' : 'Скопировано ') + count + ' ' + noun;
+    showTransfer(notice);
+    try {
+      await copyText(text);
+    } catch {
+      showTransfer((insert ? notice : 'Сохранено в ProjectDesk') + ' · системный буфер недоступен');
+    }
+  } catch {
+    showTransfer('Не удалось получить переписку');
+  } finally {
+    buttons.forEach(button => button.disabled = false);
+  }
+}
+
+document.getElementById('to-gemini').addEventListener('click', () => exportMessages(true));
+document.getElementById('copy-messages').addEventListener('click', () => exportMessages(false));
+pasteMessages.addEventListener('click', async () => {
+  let text = recentText;
+  try {
+    // Системный буфер общий для всех проектов и вкладок.
+    const clipboard = (await navigator.clipboard.readText()).replace(/\r\n/g, '\n');
+    if (clipboard === text.replace(/\r\n/g, '\n')) text = clipboard;
+  } catch {
+    // При запрете чтения используем копию текущей страницы.
+  }
+  appendText(question, text);
+});
+
+document.getElementById('assistant').addEventListener('click', async ({target}) => {
+  if (!target.matches('.to-draft, .copy-answer')) return;
+  const answer = target.closest('article').querySelector('.answer').textContent;
+  if (target.matches('.to-draft')) {
+    appendText(document.querySelector('#chat-compose textarea'), answer);
+    showTransfer('Вставлено в черновик');
+    return;
+  }
+  try {
+    await copyText(answer);
+    target.textContent = 'Скопировано';
+  } catch {
+    showTransfer('Не удалось скопировать ответ');
+  }
+});
+
 copyGemini.addEventListener('click', async () => {
   copyGemini.disabled = true;
   clearTimeout(copyTimer);

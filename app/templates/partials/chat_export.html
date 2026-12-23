@@ -1,0 +1,9 @@
+<div class="tg-controls" id="chat-export" data-url="{{tg_url}}/export-recent">
+  <label>Последние
+    <select aria-label="Количество последних сообщений для Gemini">
+      {% for n in [5,10,20,50] %}<option {{'selected' if n==10}}>{{n}}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="button" class="primary" id="to-gemini" title="Вставить в вопрос и скопировать">→ В Gemini</button>
+  <button type="button" id="copy-messages" title="Только скопировать переписку" aria-label="Только скопировать переписку">📋</button>
+</div>

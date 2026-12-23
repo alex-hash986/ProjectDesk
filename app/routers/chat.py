@@ -3,7 +3,7 @@ import hashlib
 import logging
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import PlainTextResponse, Response
 
 from app.db import clean, connect, project, render
 from app.routers.links import LINK_CATEGORIES, extract_urls
@@ -65,6 +65,29 @@ def fragment(request, p, q, notice="", revision=""):
 @telegram_router.get("/messages")
 def chat(request: Request, p=Depends(project), q: str = "", revision: str = ""):
     return fragment(request, p, q, revision=revision)
+
+
+def recent_messages(pid, limit):
+    with connect() as c:
+        rows = c.execute(
+            """SELECT created, sender_direction, text FROM messages
+               WHERE project_id=? ORDER BY created DESC, id DESC LIMIT ?""",
+            (pid, limit),
+        ).fetchall()
+    # Telethon уже добавляет пометки о вложениях в текст сообщения.
+    lines = [
+        f"[{created}] {'Я' if direction == 'out' else 'Клиент'}: {text}"
+        for created, direction, text in reversed(rows)
+    ]
+    return PlainTextResponse(
+        "\n".join(lines),
+        headers={"Cache-Control": "no-store", "X-Message-Count": str(len(lines))},
+    )
+
+
+@telegram_router.get("/export-recent", response_class=PlainTextResponse)
+async def export_recent(p=Depends(project), limit: int = Query(10, ge=1, le=50)):
+    return await asyncio.to_thread(recent_messages, p["id"], limit)
 
 
 def sync_notice(count):

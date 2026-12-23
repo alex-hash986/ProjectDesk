@@ -15,6 +15,7 @@
 <main>
 <section><h2>Чат с клиентом</h2><small>{{p.client_name}}</small>
 {% set tg_url='/projects/' ~ p.id ~ '/chat' %}
+{% include "partials/chat_export.html" %}
 <div class="tg-controls">
   <select id="tg-limit" name="limit" aria-label="Количество сообщений Telegram">
     {% for n in ([10,20,50,tg_limit]|unique|sort) %}<option {{'selected' if n==tg_limit}}>{{n}}</option>{% endfor %}
@@ -26,7 +27,7 @@
 <input type="search" placeholder="Поиск по переписке" name="q" id="q" hx-get="{{tg_url}}/messages" hx-trigger="input changed delay:250ms" hx-target="#chat" hx-sync="this:replace">
 <div class="feed" id="chat" hx-get="{{tg_url}}/messages" hx-trigger="load, every 5s, refreshChat from:body" hx-include="#q,#chat [name=revision]" hx-sync="#q:drop"></div>
 <form id="chat-compose" hx-post="{{url}}/chat" hx-target="#chat" hx-include="#q">
-  <textarea required name="text" placeholder="Ответ в Telegram или сообщение клиента для локального добавления"></textarea>
+  <textarea required autocomplete="off" name="text" placeholder="Ответ в Telegram или сообщение клиента для локального добавления"></textarea>
   <button>Добавить локально</button>
   {% if p.tg_chat_id %}
   <input type="hidden" name="recipient" value="{{p.tg_chat_id}}">
@@ -45,7 +46,8 @@
   <button name="action" value="codex" title="Собрать ТЗ и пометить включённые сообщения как обработанные">🧑‍💻 Собрать ТЗ для Codex</button>
 </div>
 <small id="copy-result" role="status" hidden></small>
-<textarea name="text" placeholder="Вопрос или уточнение для черновика"></textarea>
+<button type="button" id="paste-messages" disabled>Вставить сообщения</button>
+<textarea id="assistant-input" autocomplete="off" name="text" placeholder="Вопрос или уточнение для черновика"></textarea>
 <button class="primary" name="action" value="chat">Отправить ИИ</button>
 <button name="action" value="draft">Черновик ответа клиенту</button>
 <small class="htmx-indicator"> Обработка…</small>
@@ -67,4 +69,4 @@
 <h2>Решения</h2>
 <form hx-post="{{url}}/decisions" hx-target="#decisions"><input name="text" required placeholder="Новое решение"><button>Записать</button></form>
 <div class="list" id="decisions" hx-get="{{url}}/decisions" hx-trigger="load"></div></aside>
-</main><div role="alert" hidden></div></body></html>
+</main><div role="alert" hidden></div><div id="transfer-status" role="status" hidden></div></body></html>
