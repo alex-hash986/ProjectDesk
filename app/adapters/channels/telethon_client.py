@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+from collections import defaultdict
 from pathlib import Path
 
 from telethon import TelegramClient, events
@@ -8,6 +9,7 @@ from telethon.sessions import SQLiteSession
 
 from app.db import BASE, connect
 from app.services.events import emit
+from app.services.file_storage import publish, stage, validate_upload
 
 log = logging.getLogger(__name__)
 
@@ -40,50 +42,151 @@ def bindings():
         }
 
 
-def save(targets, messages):
-    inserted = []
+def has_attachment(msg):
+    # Telethon также возвращает фото и документы из превью ссылок.
+    if msg.out or getattr(msg, "web_preview", None) or getattr(msg, "action", None):
+        return False
+    return (
+        getattr(msg, "document", None) is not None
+        or getattr(msg, "photo", None) is not None
+    )
+
+
+def pending_project(pid, binding, mid):
     with connect() as c:
-        for pid, binding in targets.items():
-            for msg in messages:
-                cursor = c.execute(
-                    """INSERT INTO messages
-                       (project_id,text,external_message_id,sender_direction,fresh,created)
-                       SELECT id,?,?,?,?,? FROM projects
-                       WHERE id=? AND is_active=1 AND lower(trim(tg_chat_id))=?
-                       ON CONFLICT(project_id,external_message_id)
-                       WHERE external_message_id IS NOT NULL DO NOTHING""",
-                    (
-                        msg.raw_text,
-                        str(msg.id),
-                        "out" if msg.out else "in",
-                        int(not msg.out),
-                        msg.date.astimezone().strftime("%Y-%m-%d %H:%M:%S"),
-                        pid,
-                        binding,
-                    ),
+        return c.execute(
+            """SELECT * FROM projects WHERE id=? AND is_active=1 AND lower(trim(tg_chat_id))=?
+               AND NOT EXISTS (SELECT 1 FROM messages WHERE project_id=? AND external_message_id=?)""",
+            (pid, binding, pid, str(mid)),
+        ).fetchone()
+
+
+def annotated(msg, label):
+    return f"{(msg.raw_text or '').rstrip()}\n[{label}]".lstrip("\n")
+
+
+def save(pid, binding, msg, *, text=None, temp=None, name=None):
+    target = None
+    try:
+        with connect() as c:
+            cursor = c.execute(
+                """INSERT INTO messages
+                   (project_id,text,external_message_id,sender_direction,fresh,created)
+                   SELECT id,?,?,?,?,? FROM projects
+                   WHERE id=? AND is_active=1 AND lower(trim(tg_chat_id))=?
+                   ON CONFLICT(project_id,external_message_id)
+                   WHERE external_message_id IS NOT NULL DO NOTHING""",
+                (
+                    msg.raw_text if text is None else text,
+                    str(msg.id),
+                    "out" if msg.out else "in",
+                    int(not msg.out),
+                    msg.date.astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+                    pid,
+                    binding,
+                ),
+            )
+            if not cursor.rowcount:
+                return 0
+            mid = cursor.lastrowid
+            if temp is not None:
+                target = publish(temp, name, unique=True)
+                c.execute(
+                    "UPDATE messages SET text=? WHERE id=?",
+                    (annotated(msg, f"Файл: {target.name}"), mid),
                 )
-                if cursor.rowcount:
-                    inserted.append((pid, cursor.lastrowid, msg.out))
-    for pid, mid, outgoing in inserted:
-        if not outgoing:
-            emit("message_received", pid, message_id=mid)
-    return len(inserted)
+    except Exception:
+        if target:
+            target.unlink(missing_ok=True)
+        raise
+    if target:
+        emit("file_received", pid, path=target)
+    if not msg.out:
+        emit("message_received", pid, message_id=mid)
+    return 1
+
+
+class SizeExceeded(Exception):
+    pass
+
+
+async def disk_call(func, *args, **kwargs):
+    # При отмене синхронизации дождаться завершения записи до удаления файла.
+    task = asyncio.create_task(asyncio.to_thread(func, *args, **kwargs))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await task
+        raise
+
+
+class Download:
+    """Telethon вызывает write напрямую даже для фото из кэша."""
+
+    def __init__(self, limit):
+        self.limit = limit
+        self.size = 0
+        self.pending = bytearray()
+        self.temp = None
+
+    def start(self, project, name):
+        self.temp = stage(project, name)
+
+    def write(self, data):
+        if self.size + len(data) > self.limit:
+            raise SizeExceeded
+        self.size += len(data)
+        self.pending.extend(data)
+        return len(data)
+
+    def tell(self):
+        return self.size
+
+    def drain(self):
+        with self.temp.open("ab") as out:
+            out.write(self.pending)
+        self.pending.clear()
+
+    async def progress(self, received, total):
+        if total and total > self.limit:
+            raise SizeExceeded
+        if self.pending:
+            await disk_call(self.drain)
+
+    def validate(self, name, expected):
+        if self.pending:
+            self.drain()
+        size = self.temp.stat().st_size
+        if (
+            size != self.size
+            or (expected is not None and size != expected)
+            or (not size and expected != 0)
+        ):
+            raise ValueError("Неполная загрузка")
+        validate_upload(self.temp, name)
 
 
 class TelethonClient:
     def __init__(self):
         self.client = None
         self.status = "Telethon выключен"
+        self.download_locks = defaultdict(asyncio.Lock)
+        try:
+            self.max_file_mb = int(os.getenv("TG_MAX_FILE_MB", "50"))
+            if self.max_file_mb <= 0:
+                self.max_file_mb = 50
+        except ValueError:
+            self.max_file_mb = 50
         try:
             self.limit = max(1, int(os.getenv("TG_SYNC_LIMIT", "20")))
         except ValueError:
             self.limit = 20
 
-    def start(self):
+    async def start(self):
         if os.getenv("ENABLE_TELETHON", "false").lower() != "true":
             return None
         path = session_path()
-        if not path.is_file():
+        if not await asyncio.to_thread(path.is_file):
             self.status = "Нет сессии Telegram · выполните python -m app.tg_login"
             log.warning(self.status)
             return None
@@ -118,7 +221,7 @@ class TelethonClient:
 
     async def on_message(self, event):
         msg = event.message
-        if msg.out or not (msg.raw_text or "").strip():
+        if msg.out or not ((msg.raw_text or "").strip() or has_attachment(msg)):
             return
         projects = await asyncio.to_thread(bindings)
         keys = {str(event.chat_id)}
@@ -130,8 +233,64 @@ class TelethonClient:
             except Exception as exc:  # noqa: BLE001 - не выводим данные Telegram в лог
                 log.warning("Не удалось определить имя чата (%s)", type(exc).__name__)
         targets = {pid: key for pid, key in projects.items() if key in keys}
-        if targets:
-            await asyncio.to_thread(save, targets, [msg])
+        await self.receive(targets, msg)
+
+    async def receive(self, targets, msg):
+        added = 0
+        for pid, binding in targets.items():
+            if not has_attachment(msg):
+                added += await asyncio.to_thread(save, pid, binding, msg)
+                continue
+            # Слушатель и ручная синхронизация могут увидеть одно сообщение одновременно.
+            async with self.download_locks[pid]:
+                project = await asyncio.to_thread(pending_project, pid, binding, msg.id)
+                if project:
+                    added += await self.receive_file(project, binding, msg)
+        return added
+
+    async def receive_file(self, project, binding, msg):
+        pid = project["id"]
+        info = getattr(msg, "file", None)
+        document = getattr(msg, "document", None)
+        name = getattr(info, "name", None)
+        if not name:
+            name = (
+                f"document_{msg.id}{getattr(info, 'ext', None) or '.bin'}"
+                if document is not None
+                else f"photo_{msg.id}.jpg"
+            )
+        size = getattr(document, "size", None)
+        if size is None:
+            size = getattr(info, "size", None)
+        # Для фото Telegram сообщает размер миниатюры, он может отличаться.
+        expected = size if document is not None else None
+        download = Download(self.max_file_mb * 1024**2)
+        try:
+            if size and size > download.limit:
+                raise SizeExceeded
+            await disk_call(download.start, project, name)
+            await self.client.download_media(
+                msg, file=download, progress_callback=download.progress
+            )
+            await disk_call(download.validate, name, expected)
+            return await disk_call(
+                save, pid, binding, msg, temp=download.temp, name=name
+            )
+        except SizeExceeded:
+            label = (
+                f"Вложение пропущено: превышает лимит {self.max_file_mb} МБ — {name}"
+            )
+        except Exception as exc:  # noqa: BLE001 - ошибка одного вложения не прерывает историю
+            log.warning(
+                "Не удалось сохранить вложение Telegram (%s)", type(exc).__name__
+            )
+            label = f"Вложение не сохранено: {name}"
+        finally:
+            if download.temp is not None:
+                await asyncio.to_thread(download.temp.unlink, missing_ok=True)
+        return await asyncio.to_thread(
+            save, pid, binding, msg, text=annotated(msg, label)
+        )
 
     async def send_reply(self, project_id, chat_id, text):
         key = str(chat_id).strip().lower()
@@ -139,7 +298,7 @@ class TelethonClient:
             peer(key), text, parse_mode=None, link_preview=False
         )
         try:
-            await asyncio.to_thread(save, {project_id: key}, [msg])
+            await asyncio.to_thread(save, project_id, key, msg)
         except Exception:
             log.exception("Ответ отправлен, но не записан в ProjectDesk")
             return "Отправлено · для обновления истории загрузите из TG"
@@ -156,9 +315,11 @@ class TelethonClient:
             return 0
         batch = []
         async for msg in self.client.iter_messages(peer(key), limit=None):
-            if (msg.raw_text or "").strip():
+            if (msg.raw_text or "").strip() or has_attachment(msg):
                 batch.append(msg)
                 if len(batch) == limit:
                     break
-        batch.reverse()
-        return await asyncio.to_thread(save, targets, batch)
+        added = 0
+        for msg in reversed(batch):
+            added += await self.receive(targets, msg)
+        return added

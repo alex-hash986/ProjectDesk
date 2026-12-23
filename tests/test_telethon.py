@@ -1,6 +1,7 @@
 import asyncio
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -166,3 +167,198 @@ def test_legacy_messages():
     db.init()
     db.init()
     assert rows() == [(1, None, "in", 1)]
+
+
+def attachment(mid=10, text="Смета", name="estimate.pdf", data=b"1234"):
+    msg = message(mid, text)
+    msg.document = SimpleNamespace(size=len(data)) if name else None
+    msg.photo = None if name else SimpleNamespace()
+    msg.file = SimpleNamespace(name=name, size=len(data))
+    msg.data = data
+    return msg
+
+
+async def download(msg, file, progress_callback):
+    file.write(msg.data[:2])
+    await progress_callback(file.tell(), len(msg.data))
+    file.write(msg.data[2:])
+    await progress_callback(file.tell(), len(msg.data))
+    return file
+
+
+def deliver_file(web, client, msg):
+    handler = client.add_event_handler.call_args.args[0]
+    web.portal.call(handler, SimpleNamespace(message=msg, chat_id=101))
+
+
+def downloaded():
+    root = Path(db.project(1)["downloads_path"])
+    return sorted(p for p in root.rglob("*") if p.is_file())
+
+
+def texts():
+    with db.connect() as c:
+        return [r[0] for r in c.execute("SELECT text FROM messages ORDER BY id")]
+
+
+def test_document_and_collision(connected, monkeypatch):
+    web, client = connected
+    notify = Mock()
+    monkeypatch.setattr(tg, "emit", notify)
+    client.download_media = AsyncMock(side_effect=download)
+    deliver_file(web, client, attachment())
+    (saved,) = downloaded()
+    assert saved.parent == Path(
+        db.project(1)["downloads_path"]
+    ) / datetime.now().strftime("%Y-%m")
+    assert saved.name == "estimate.pdf" and saved.read_bytes() == b"1234"
+    notify.assert_any_call("file_received", 1, path=saved)
+    assert "estimate.pdf" in web.get("/p/1/files").text
+    assert "estimate.pdf" not in web.get("/p/2/files").text
+    deliver_file(web, client, attachment(11, None, data=b"second"))
+    assert texts() == ["Смета\n[Файл: estimate.pdf]", "[Файл: estimate (1).pdf]"]
+    assert saved.read_bytes() == b"1234"
+    assert saved.with_name("estimate (1).pdf").read_bytes() == b"second"
+
+
+def test_photo_sync_and_listener_race(connected):
+    web, client = connected
+    msg = attachment(text=None, name=None)
+
+    async def history(chat_id, limit):
+        yield msg
+
+    client.iter_messages = history
+    client.download_media = AsyncMock(side_effect=download)
+    handler = client.add_event_handler.call_args.args[0]
+
+    async def concurrent_delivery():
+        await asyncio.gather(
+            handler(SimpleNamespace(message=msg, chat_id=101)),
+            app.state.telegram.fetch_recent_messages("101"),
+        )
+
+    web.portal.call(concurrent_delivery)
+    for _ in range(2):
+        assert "Новых сообщений нет" in web.post(CHAT + "/sync-telegram").text
+    client.download_media.assert_awaited_once()
+    assert texts() == ["[Файл: photo_10.jpg]"]
+    (photo,) = downloaded()
+    assert photo.name == "photo_10.jpg" and photo.read_bytes() == msg.data
+
+
+def test_history_document_without_caption(connected):
+    web, client = connected
+
+    async def history(chat_id, limit):
+        yield attachment(text="")
+        yield attachment(11, "С текстом", "other.pdf")
+
+    client.iter_messages = history
+    client.download_media = AsyncMock(side_effect=download)
+    assert "Загружено 2" in web.post(CHAT + "/sync-telegram").text
+    assert "Новых сообщений нет" in web.post(CHAT + "/sync-telegram").text
+    assert client.download_media.await_count == 2
+    assert texts() == ["С текстом\n[Файл: other.pdf]", "[Файл: estimate.pdf]"]
+    assert len(downloaded()) == 2
+
+
+def test_oversize_attachment(connected):
+    web, client = connected
+    msg = attachment()
+    msg.document.size = 50 * 1024**2 + 1
+    deliver_file(web, client, msg)
+    client.download_media.assert_not_called()
+    assert texts() == [
+        "Смета\n[Вложение пропущено: превышает лимит 50 МБ — estimate.pdf]"
+    ]
+    assert not downloaded()
+
+
+@pytest.mark.parametrize("failure", ["network", "zip", "short", "path", "limit"])
+def test_attachment_failure(connected, monkeypatch, failure):
+    web, client = connected
+    notify = Mock()
+    monkeypatch.setattr(tg, "emit", notify)
+    msg = attachment(
+        name={"zip": "bad.zip", "path": "../escape.txt"}.get(failure, "a.pdf")
+    )
+
+    async def broken(msg, file, progress_callback):
+        file.write(b"12")
+        await progress_callback(2, None)
+        if failure == "network":
+            raise ConnectionError()
+        if failure == "limit":
+            file.write(b"x" * 1024**2)
+        if failure != "short":
+            file.write(b"34")
+
+    monkeypatch.setattr(app.state.telegram, "max_file_mb", 1)
+    client.download_media = AsyncMock(side_effect=broken)
+    deliver_file(web, client, msg)
+    if failure == "path":
+        client.download_media.assert_not_called()
+    if failure == "limit":
+        assert "превышает лимит 1 МБ" in texts()[0]
+    else:
+        assert "Смета\n[Вложение не сохранено:" in texts()[0]
+    assert not downloaded()
+    notify.assert_called_once_with("message_received", 1, message_id=1)
+    assert web.get("/p/1").status_code == 200
+
+
+def test_cancelled_download_can_retry(connected):
+    web, client = connected
+    msg = attachment()
+    handler = client.add_event_handler.call_args.args[0]
+
+    async def interrupt():
+        started = asyncio.Event()
+
+        async def partial(msg, file, progress_callback):
+            file.write(b"12")
+            await progress_callback(2, 4)
+            started.set()
+            await asyncio.Event().wait()
+
+        client.download_media = partial
+        task = asyncio.create_task(handler(SimpleNamespace(message=msg, chat_id=101)))
+        await asyncio.wait_for(started.wait(), 3)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    web.portal.call(interrupt)
+    assert not downloaded() and not texts()
+    client.download_media = download
+    deliver_file(web, client, msg)
+    assert downloaded()[0].read_bytes() == msg.data
+
+
+def test_telethon_cached_photo(connected):
+    from telethon import TelegramClient, types
+
+    web, client = connected
+    # Реальный download_media с фото в памяти, без соединения и файлов сессии.
+    client.download_media = TelegramClient(None, 1, "test").download_media
+    now = datetime.now(UTC)
+    photo = types.Photo(
+        id=123,
+        access_hash=0,
+        file_reference=b"",
+        date=now,
+        dc_id=1,
+        sizes=[types.PhotoCachedSize(type="s", w=10, h=10, bytes=b"cached")],
+    )
+    msg = types.Message(
+        id=44,
+        peer_id=types.PeerUser(101),
+        date=now,
+        message="",
+        out=False,
+        media=types.MessageMediaPhoto(photo=photo),
+    )
+    deliver_file(web, client, msg)
+    assert texts() == ["[Файл: photo_44.jpg]"]
+    assert downloaded()[0].read_bytes() == b"cached"

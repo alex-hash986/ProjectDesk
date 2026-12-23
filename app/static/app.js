@@ -1,4 +1,14 @@
 const toast = document.querySelector('[role=alert]');
+let latestIncoming;
+document.body.addEventListener('htmx:afterSwap', ({detail}) => {
+  if (detail.target.id !== 'chat') return;
+  const incoming = detail.target.querySelector('[name=revision]')?.dataset.incoming;
+  if (latestIncoming !== undefined && incoming !== latestIncoming) {
+    htmx.trigger('#files', 'refreshFiles');
+  }
+  latestIncoming = incoming;
+});
+
 const copyGemini = document.getElementById('copy-gemini');
 const copyResult = document.getElementById('copy-result');
 let copyTimer;

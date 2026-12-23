@@ -17,7 +17,7 @@ from app.routers import assistant, chat, decisions, files, projects
 async def lifespan(app):
     await asyncio.to_thread(init)
     app.state.telegram = TelethonClient()
-    listener = app.state.telegram.start()
+    listener = await app.state.telegram.start()
     task = None
     if os.getenv("ENABLE_TG_BOT", "false").lower() == "true":
         task = asyncio.create_task(Telegram().run())

@@ -1,4 +1,4 @@
-<input type="hidden" name="revision" value="{{revision}}">
+<input type="hidden" name="revision" value="{{revision}}" data-incoming="{{latest_incoming}}">
 {% if notice %}<small class="tg-notice" role="status">{{notice}}</small>{% endif %}
 <small>Для Codex {{fresh}} · Для Gemini {{selected}}</small>
 {% for r in rows %}<article class="msg-{{r.sender_direction}}"><small>{{'Вы' if r.sender_direction=='out' else 'Собеседник'}} · {{r.created}}</small><pre>{{r.text}}</pre>

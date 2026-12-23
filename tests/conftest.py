@@ -11,4 +11,5 @@ def isolate_project_seed(tmp_path, monkeypatch):
     monkeypatch.setenv("ENABLE_TELETHON", "false")
     monkeypatch.setenv("TG_SESSION_PATH", str(tmp_path / "test.session"))
     monkeypatch.setenv("TG_SYNC_LIMIT", "20")
+    monkeypatch.setenv("TG_MAX_FILE_MB", "50")
     monkeypatch.setenv("ENABLE_TG_BOT", "false")

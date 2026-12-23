@@ -53,7 +53,7 @@
 <aside>
 <h2>Файлы</h2>
 <form hx-post="{{url}}/files" hx-encoding="multipart/form-data" hx-target="#files"><input type="file" name="file" required><button>Загрузить</button></form>
-<div class="list" id="files" hx-get="{{url}}/files" hx-trigger="load"></div>
+<div class="list" id="files" hx-get="{{url}}/files" hx-trigger="load, refreshFiles"></div>
 <h2>Ждём от клиента</h2>
 <form hx-post="{{url}}/blockers" hx-target="#blockers"><input name="text" required placeholder="Открытый вопрос"><button>Добавить</button></form>
 <div id="blockers" hx-get="{{url}}/blockers" hx-trigger="load"></div>

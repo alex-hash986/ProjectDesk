@@ -32,7 +32,9 @@ def fragment(request, p, q, notice="", revision=""):
     with connect() as c:
         c.execute("BEGIN")
         stats = c.execute(
-            """SELECT group_concat(id || fresh || selected),sum(fresh),sum(selected)
+            """SELECT group_concat(id || fresh || selected),sum(fresh),sum(selected),
+                      max(CASE WHEN sender_direction='in' AND external_message_id IS NOT NULL
+                          THEN id END)
                FROM messages WHERE project_id=?""",
             (p["id"],),
         ).fetchone()
@@ -49,6 +51,7 @@ def fragment(request, p, q, notice="", revision=""):
         "chat",
         notice=notice or status,
         revision=version,
+        latest_incoming=stats[3] or 0,
         rows=[r for r in rows if q.casefold() in r["text"].casefold()],
         selected=stats[2] or 0,
         fresh=stats[1] or 0,
