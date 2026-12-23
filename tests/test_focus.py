@@ -137,6 +137,8 @@ def test_refresh_preserves_existing_fields(client):
     assert not path.exists() and db.project(1) == before
     for content in (
         "## Тесты\nВсе прошли",
+        "## Текущая задача\nТехнический отчёт",
+        "---\nnext_step: Переписать тесты\n---",
         "```markdown\n## Статус\nГотово\n```",
         "<!-- PROJECTDESK:FOCUS:START -->\n## Статус\nГотово",
         "<!-- PROJECTDESK:FOCUS:START -->\n<!-- PROJECTDESK:FOCUS:END -->\n## Статус\nГотово",
@@ -145,8 +147,8 @@ def test_refresh_preserves_existing_fields(client):
         assert "Блок фокуса" in client.post(url + "/refresh").text
         assert db.project(1) == before
     path.write_text(
-        "---\nstatus: unknown\ncurrent_task: ''\ndeadline: 2027-02-30\n"
-        "next_step: Написать письмо\n---\nТехнические детали",
+        "<!-- PROJECTDESK:FOCUS:START -->\nstatus: unknown\ncurrent_task: \ndeadline: 2027-02-30\n"
+        "next_step: Написать письмо\n<!-- PROJECTDESK:FOCUS:END -->\nТехнические детали",
         encoding="utf-8",
     )
     assert "Обновлено" in client.post(url + "/refresh").text

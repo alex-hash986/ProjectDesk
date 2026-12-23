@@ -110,7 +110,8 @@ def read_focus(status_file: str) -> tuple[dict[str, str], str]:
         return {}, "STATUS.md не найден"
     except (OSError, ValueError):
         return {}, "Не удалось прочитать STATUS.md"
-    fields = parse_focus(text)
+    # Ручное обновление БД требует явной границы между задачами и техотчётом.
+    fields = parse_focus(text) if START in text and END in text else {}
     if not fields:
         return {}, "Блок фокуса в STATUS.md не найден. Заполните поля вручную."
     return fields, ""
