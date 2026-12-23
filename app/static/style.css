@@ -5,7 +5,26 @@ header{height:70px;padding:0 2vw;background:#11283d;color:white;gap:3vw}
 strong{font-size:20px;letter-spacing:-.5px}
 i{background:#71e0c1;color:#103a39;border-radius:10px;padding:5px 9px;font: bold 16px/24px monospace}
 header small{margin-left:auto;color:#85e7cb}
-main{display:grid;grid-template-columns:1fr 1.22fr 1fr;gap:14px;padding:16px;height:calc(100dvh - 70px)}
+main{display:grid;grid-template-columns:1fr 1.22fr 1fr;gap:14px;padding:16px;min-height:0}
+@media(min-width:921px){
+  body{display:grid;grid-template-rows:auto auto minmax(340px,1fr);height:100dvh}
+}
+#focus-bar{display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px;min-width:0;padding:9px 16px 12px;background:white;border-bottom:1px solid #dae3ea}
+#focus-bar label,.focus-actions{min-width:0;font-size:12px;color:#49637b}
+.focus-task{flex:1 1 170px}
+#focus-bar input,#focus-bar select,#focus-bar button{display:block;margin:3px 0 0;padding:6px 9px;height:35px;font-size:14px}
+#focus-bar input{color:#172b40}
+#focus-bar select{border-left:5px solid #3582d2;font-weight:600}
+#focus-bar select:has([value=waiting_client]:checked){border-left-color:#da9000}
+#focus-bar select:has([value=paused]:checked){border-left-color:#c35252}
+#focus-bar select:has([value=done]:checked){border-left-color:#159669}
+.focus-actions{display:grid;grid-template-columns:auto auto;column-gap:8px;width:258px}
+.focus-actions small{grid-column:1/-1}
+.focus-actions span{float:right;color:#086e64;font-weight:600}
+#status-preview{width:min(760px,92vw);max-height:80dvh;border:0;border-radius:16px;color:inherit;padding:0 20px 12px}
+#status-preview::backdrop{background:#11283d80}
+#status-preview form{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:white;padding:10px 0;border-bottom:1px solid #dae3ea}
+#status-preview pre{font-family:monospace}
 section,aside{background:white;border:1px solid #dae3ea;border-radius:16px;padding:18px;min-width:0;overflow:auto}
 section{display:flex;flex-direction:column;gap:10px}
 h2{font-size:18px;margin:0;letter-spacing:-.3px}

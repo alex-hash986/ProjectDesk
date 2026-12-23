@@ -12,6 +12,12 @@ BASE = Path(__file__).resolve().parent
 load_dotenv(BASE.parent / ".env")
 DB = Path(os.getenv("PROJECTDESK_DB", BASE.parent / "data/projectdesk.sqlite3"))
 templates = Jinja2Templates(directory=BASE / "templates")
+WORK_STATUSES = {
+    "in_progress": "В работе",
+    "waiting_client": "Ждём клиента",
+    "paused": "На паузе",
+    "done": "Готово",
+}
 
 
 @contextmanager
@@ -61,6 +67,19 @@ def init():
         CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY,project_id INTEGER REFERENCES projects,text TEXT,created TEXT DEFAULT (datetime('now','localtime')));
         """)
         c.execute("BEGIN IMMEDIATE")
+        columns = {row["name"] for row in c.execute("PRAGMA table_info(projects)")}
+        for name, definition in {
+            "work_status": (
+                "TEXT NOT NULL DEFAULT 'in_progress' "
+                "CHECK(work_status IN ('in_progress','waiting_client','paused','done'))"
+            ),
+            "current_task": "TEXT NOT NULL DEFAULT ''",
+            "next_step": "TEXT NOT NULL DEFAULT ''",
+            "due_date": "TEXT NOT NULL DEFAULT ''",
+            "focus_updated_at": "TEXT",
+        }.items():
+            if name not in columns:
+                c.execute(f"ALTER TABLE projects ADD COLUMN {name} {definition}")
         columns = {row["name"] for row in c.execute("PRAGMA table_info(decisions)")}
         if "op_id" not in columns:
             c.execute("ALTER TABLE decisions ADD COLUMN op_id TEXT")

@@ -1,8 +1,11 @@
-from fastapi import APIRouter, Depends, Request
+from datetime import date
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from app.adapters.llm.base import provider
-from app.db import connect, project, templates
+from app.db import WORK_STATUSES, connect, project, render, templates
 
 router = APIRouter()
 
@@ -29,6 +32,7 @@ def dashboard(request: Request, p=Depends(project)):
             name="index.html",
             context={
                 "p": p,
+                "statuses": WORK_STATUSES,
                 "projects": c.execute(
                     "SELECT * FROM projects WHERE is_active=1 ORDER BY id"
                 ).fetchall(),
@@ -36,3 +40,50 @@ def dashboard(request: Request, p=Depends(project)):
                 "setup_hint": hint,
             },
         )
+
+
+@router.post("/projects/{project_id}/focus")
+def save_focus(
+    request: Request,
+    p=Depends(project),
+    work_status: str = Form(...),
+    current_task: str = Form("", max_length=250),
+    next_step: str = Form("", max_length=250),
+    due_date: str = Form(""),
+):
+    if work_status not in WORK_STATUSES:
+        raise HTTPException(400, "Неизвестный статус проекта")
+    if due_date:
+        try:
+            if date.fromisoformat(due_date).isoformat() != due_date:
+                raise ValueError
+        except ValueError as exc:
+            raise HTTPException(400, "Проверьте дату дедлайна") from exc
+    task, step = (" ".join(value.split()) for value in (current_task, next_step))
+    with connect() as c:
+        updated = c.execute(
+            """UPDATE projects SET work_status=?, current_task=?, next_step=?,
+               due_date=?, focus_updated_at=datetime('now','localtime')
+               WHERE id=? AND is_active=1 RETURNING *""",
+            (work_status, task, step, due_date, p["id"]),
+        ).fetchone()
+    if not updated:
+        raise HTTPException(404, "Проект не найден")
+    return render(request, updated, "focus_bar", statuses=WORK_STATUSES, saved=True)
+
+
+@router.get("/projects/{project_id}/status-preview")
+def status_preview(request: Request, p=Depends(project)):
+    content = ""
+    message = "Файл STATUS.md не найден."
+    if p["status_file"]:
+        try:
+            content = Path(p["status_file"]).read_text(encoding="utf-8-sig")
+            message = "Файл STATUS.md пуст."
+        except FileNotFoundError:
+            pass
+        except (OSError, UnicodeError):
+            message = (
+                "Не удалось прочитать STATUS.md. Проверьте доступ и кодировку UTF-8."
+            )
+    return render(request, p, "status_preview", content=content, message=message)
