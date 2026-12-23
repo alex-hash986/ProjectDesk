@@ -371,3 +371,129 @@ def test_hidden_telegram_link(connected):
     assert url in web.get(CHAT + "/messages").text
     response = web.post("/p/1/links", data={"mid": 1, "url": url})
     assert "Прайс" in response.text and url in response.text
+
+
+def test_backfill_preserves_message_and_refreshes_files(connected):
+    web, client = connected
+    msg = attachment()
+    with db.connect() as c:
+        c.execute(
+            """INSERT INTO messages(project_id,external_message_id,text,fresh,selected,created)
+               VALUES(1,'10','Смета',0,1,'2024-01-01')"""
+        )
+
+    async def history(chat_id, limit):
+        yield msg
+
+    client.iter_messages = history
+    client.download_media = AsyncMock(side_effect=download)
+    before = web.get(CHAT + "/messages").text
+    revision = re.search('name="revision" value="(.*?)"', before)[1]
+    after = web.post(CHAT + "/sync-telegram").text
+    assert "Докачано вложений: 1" in after and "Файл: estimate.pdf" in after
+    assert (
+        re.search('data-incoming="(.*?)"', before)[1]
+        != re.search('data-incoming="(.*?)"', after)[1]
+    )
+    assert web.get(CHAT + "/messages", params={"revision": revision}).status_code == 200
+    with db.connect() as c:
+        row = c.execute("SELECT * FROM messages").fetchone()
+        assert (row["id"], row["fresh"], row["selected"], row["created"]) == (
+            1,
+            0,
+            1,
+            "2024-01-01",
+        )
+    assert web.post(
+        "/projects/1/files/move",
+        data={"name": "estimate.pdf", "category": "docs", "source": "_inbox"},
+    ).is_success
+    web.post(CHAT + "/sync-telegram")
+    client.download_media.assert_awaited_once()
+    assert len(texts()) == 1
+    (saved,) = downloaded()
+    assert saved.parent.name == "docs" and saved.read_bytes() == msg.data
+
+
+def test_manual_retry_after_network_failure(connected, caplog):
+    web, client = connected
+    msg = attachment(text="private-caption", name="private-file.txt")
+    caplog.set_level("INFO", logger=tg.log.name)
+
+    async def history(chat_id, limit):
+        yield msg
+
+    client.iter_messages = history
+    client.download_media = AsyncMock(side_effect=ConnectionError("private-error"))
+    deliver_file(web, client, msg)
+    assert "Не сохранено вложений: 1" in web.post(CHAT + "/sync-telegram").text
+    assert not downloaded()
+    client.download_media = download
+    assert "Докачано вложений: 1" in web.post(CHAT + "/sync-telegram").text
+    assert texts() == ["private-caption\n[Файл: private-file.txt]"]
+    assert "private-" not in caplog.text
+    for step in [
+        "получено вложение",
+        "начинаю скачивание",
+        "ConnectionError",
+        "сохранено в _inbox",
+    ]:
+        assert step in caplog.text
+
+
+def test_forwarded_album_at_history_boundary(connected):
+    web, client = connected
+
+    async def history(chat_id, limit):
+        for mid in [33, 32, 31, 30]:
+            msg = attachment(mid, "", name=None if mid == 32 else f"{mid}.pdf")
+            msg.grouped_id = 123 if mid > 30 else None
+            msg.fwd_from = object()
+            yield msg
+
+    client.iter_messages = history
+    client.download_media = AsyncMock(side_effect=download)
+    assert "Загружено 3" in web.post(CHAT + "/sync-telegram").text
+    assert {p.name for p in downloaded()} == {"33.pdf", "photo_32.jpg", "31.pdf"}
+
+
+def test_previous_download_marker_survives_migration(connected):
+    web, client = connected
+    with db.connect() as c:
+        c.execute("ALTER TABLE messages DROP COLUMN attachment_saved")
+        c.execute(
+            """INSERT INTO messages(project_id,external_message_id,text)
+               VALUES(1,'10','Смета' || char(10) || '[Файл: estimate.pdf]')"""
+        )
+    db.init()
+
+    async def history(chat_id, limit):
+        yield attachment()
+
+    client.iter_messages = history
+    assert "Новых сообщений нет" in web.post(CHAT + "/sync-telegram").text
+    client.download_media.assert_not_called()
+
+
+def test_only_incoming_documents_and_photos(connected):
+    web, client = connected
+    outgoing = attachment(1, "Исходящее")
+    outgoing.out = True
+    preview = attachment(2, "https://example.org", name=None)
+    preview.web_preview = object()
+    service = attachment(3, "", name=None)
+    service.action = object()
+    forwarded = attachment(4, "", name="forwarded.mp4")
+    forwarded.fwd_from = object()
+
+    async def history(chat_id, limit):
+        for msg in (forwarded, service, preview, outgoing):
+            yield msg
+
+    client.iter_messages = history
+    client.download_media = AsyncMock(side_effect=download)
+    deliver_file(web, client, forwarded)
+    web.post(CHAT + "/sync-telegram", data={"limit": 10})
+    client.download_media.assert_awaited_once()
+    assert {p.name for p in downloaded()} == {"forwarded.mp4"}
+    assert "Исходящее" in texts() and "https://example.org" in texts()

@@ -91,6 +91,17 @@ def init():
         columns = {row["name"] for row in c.execute("PRAGMA table_info(messages)")}
         if "external_message_id" not in columns:
             c.execute("ALTER TABLE messages ADD COLUMN external_message_id TEXT")
+        if "attachment_saved" not in columns:
+            c.execute(
+                "ALTER TABLE messages ADD COLUMN attachment_saved INTEGER NOT NULL DEFAULT 0"
+            )
+            # Раньше успешную загрузку отмечали только в последней строке.
+            # Не ищем файл по пути: пользователь мог уже переместить его.
+            c.execute(
+                """UPDATE messages SET attachment_saved=1
+                   WHERE external_message_id IS NOT NULL AND
+                   (text LIKE '[Файл: %]' OR text LIKE '%' || char(10) || '[Файл: %]')"""
+            )
         if "sender_direction" not in columns:
             c.execute(
                 "ALTER TABLE messages ADD COLUMN sender_direction TEXT DEFAULT 'in'"

@@ -2,8 +2,10 @@ import asyncio
 import logging
 import os
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
+from fastapi import HTTPException
 from telethon import TelegramClient, events
 from telethon.sessions import SQLiteSession
 
@@ -11,7 +13,15 @@ from app.db import BASE, connect
 from app.services.events import emit
 from app.services.file_storage import INBOX, publish, stage, validate_upload
 
-log = logging.getLogger(__name__)
+# При обычном запуске uvicorn показывает INFO только для своих логгеров.
+log = logging.getLogger("uvicorn.error.telegram")
+
+
+@dataclass
+class SyncResult:
+    messages: int = 0
+    recovered: int = 0
+    failed: int = 0
 
 
 def session_path():
@@ -52,13 +62,48 @@ def has_attachment(msg):
     )
 
 
-def pending_project(pid, binding, mid):
+def eligible_message(msg):
+    if has_attachment(msg):
+        log.info(
+            "Telegram: получено вложение (%s, альбом=%s, переслано=%s)",
+            "документ" if getattr(msg, "document", None) is not None else "фото",
+            bool(getattr(msg, "grouped_id", None)),
+            bool(getattr(msg, "fwd_from", None)),
+        )
+        return True
+    if getattr(msg, "media", None) or getattr(msg, "action", None):
+        if msg.out:
+            reason = "исходящее сообщение"
+        elif getattr(msg, "web_preview", None):
+            reason = "превью ссылки"
+        elif getattr(msg, "action", None):
+            reason = "служебное сообщение"
+        else:
+            reason = "нет документа или фото"
+        log.info("Telegram: медиа пропущено (%s)", reason)
+    return bool((msg.raw_text or "").strip())
+
+
+def pending_project(pid, binding, mid, retry):
     with connect() as c:
-        return c.execute(
-            """SELECT * FROM projects WHERE id=? AND is_active=1 AND lower(trim(tg_chat_id))=?
-               AND NOT EXISTS (SELECT 1 FROM messages WHERE project_id=? AND external_message_id=?)""",
-            (pid, binding, pid, str(mid)),
+        row = c.execute(
+            """SELECT p.*, m.id AS existing_id, m.attachment_saved, m.sender_direction
+               FROM projects p LEFT JOIN messages m
+               ON m.project_id=p.id AND m.external_message_id=?
+               WHERE p.id=? AND p.is_active=1 AND lower(trim(p.tg_chat_id))=?""",
+            (str(mid), pid, binding),
         ).fetchone()
+    if not row:
+        log.info("Telegram: проект %s больше не привязан к чату", pid)
+    elif row["existing_id"] is None:
+        return row
+    elif row["attachment_saved"]:
+        log.info("Telegram: проект %s, вложение уже сохранено", pid)
+    elif retry and row["sender_direction"] == "in":
+        return row
+    else:
+        log.info("Telegram: проект %s, повтор сообщения пропущен", pid)
+    return None
 
 
 def message_text(msg):
@@ -75,34 +120,49 @@ def annotated(msg, label):
     return f"{message_text(msg).rstrip()}\n[{label}]".lstrip("\n")
 
 
-def save(pid, binding, msg, *, text=None, temp=None, name=None):
+def save(pid, binding, msg, *, text=None, temp=None, name=None, existing_id=None):
     target = None
     try:
         with connect() as c:
-            cursor = c.execute(
-                """INSERT INTO messages
-                   (project_id,text,external_message_id,sender_direction,fresh,created)
-                   SELECT id,?,?,?,?,? FROM projects
-                   WHERE id=? AND is_active=1 AND lower(trim(tg_chat_id))=?
-                   ON CONFLICT(project_id,external_message_id)
-                   WHERE external_message_id IS NOT NULL DO NOTHING""",
-                (
-                    message_text(msg) if text is None else text,
-                    str(msg.id),
-                    "out" if msg.out else "in",
-                    int(not msg.out),
-                    msg.date.astimezone().strftime("%Y-%m-%d %H:%M:%S"),
-                    pid,
-                    binding,
-                ),
-            )
-            if not cursor.rowcount:
-                return 0
-            mid = cursor.lastrowid
+            if existing_id is not None:
+                # Сначала захватываем запись в транзакции. Второй процесс не
+                # опубликует дубликат, даже если тоже успел скачать вложение.
+                updated = c.execute(
+                    """UPDATE messages SET attachment_saved=1
+                       WHERE id=? AND project_id=? AND external_message_id=?
+                       AND sender_direction='in' AND attachment_saved=0
+                       AND EXISTS (SELECT 1 FROM projects WHERE id=? AND is_active=1
+                                   AND lower(trim(tg_chat_id))=?)""",
+                    (existing_id, pid, str(msg.id), pid, binding),
+                )
+                if not updated.rowcount:
+                    return 0
+                mid = existing_id
+            else:
+                cursor = c.execute(
+                    """INSERT INTO messages
+                       (project_id,text,external_message_id,sender_direction,fresh,created)
+                       SELECT id,?,?,?,?,? FROM projects
+                       WHERE id=? AND is_active=1 AND lower(trim(tg_chat_id))=?
+                       ON CONFLICT(project_id,external_message_id)
+                       WHERE external_message_id IS NOT NULL DO NOTHING""",
+                    (
+                        message_text(msg) if text is None else text,
+                        str(msg.id),
+                        "out" if msg.out else "in",
+                        int(not msg.out),
+                        msg.date.astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+                        pid,
+                        binding,
+                    ),
+                )
+                if not cursor.rowcount:
+                    return 0
+                mid = cursor.lastrowid
             if temp is not None:
                 target = publish(temp, name, unique=True)
                 c.execute(
-                    "UPDATE messages SET text=? WHERE id=?",
+                    "UPDATE messages SET text=?, attachment_saved=1 WHERE id=?",
                     (annotated(msg, f"Файл: {target.name}"), mid),
                 )
     except Exception:
@@ -111,7 +171,7 @@ def save(pid, binding, msg, *, text=None, temp=None, name=None):
         raise
     if target:
         emit("file_received", pid, path=target)
-    if not msg.out:
+    if not msg.out and existing_id is None:
         emit("message_received", pid, message_id=mid)
     return 1
 
@@ -231,7 +291,7 @@ class TelethonClient:
 
     async def on_message(self, event):
         msg = event.message
-        if msg.out or not ((msg.raw_text or "").strip() or has_attachment(msg)):
+        if msg.out or not eligible_message(msg):
             return
         projects = await asyncio.to_thread(bindings)
         keys = {str(event.chat_id)}
@@ -243,22 +303,24 @@ class TelethonClient:
             except Exception as exc:  # noqa: BLE001 - не выводим данные Telegram в лог
                 log.warning("Не удалось определить имя чата (%s)", type(exc).__name__)
         targets = {pid: key for pid, key in projects.items() if key in keys}
-        await self.receive(targets, msg)
+        if not targets and has_attachment(msg):
+            log.info("Telegram: для вложения нет привязанного проекта")
+        await self.receive(targets, msg, SyncResult(), retry=False)
 
-    async def receive(self, targets, msg):
-        added = 0
+    async def receive(self, targets, msg, result, *, retry):
         for pid, binding in targets.items():
             if not has_attachment(msg):
-                added += await asyncio.to_thread(save, pid, binding, msg)
+                result.messages += await asyncio.to_thread(save, pid, binding, msg)
                 continue
             # Слушатель и ручная синхронизация могут увидеть одно сообщение одновременно.
             async with self.download_locks[pid]:
-                project = await asyncio.to_thread(pending_project, pid, binding, msg.id)
+                project = await asyncio.to_thread(
+                    pending_project, pid, binding, msg.id, retry
+                )
                 if project:
-                    added += await self.receive_file(project, binding, msg)
-        return added
+                    await self.receive_file(project, binding, msg, result)
 
-    async def receive_file(self, project, binding, msg):
+    async def receive_file(self, project, binding, msg, result):
         pid = project["id"]
         info = getattr(msg, "file", None)
         document = getattr(msg, "document", None)
@@ -275,32 +337,66 @@ class TelethonClient:
         # Для фото Telegram сообщает размер миниатюры, он может отличаться.
         expected = size if document is not None else None
         download = Download(self.max_file_mb * 1024**2)
+        existing_id = project["existing_id"]
+        step = "подготовка файла"
         try:
             if size and size > download.limit:
                 raise SizeExceeded
             await disk_call(download.start, project, name)
+            step = "скачивание"
+            log.info("Telegram: проект %s, начинаю скачивание (%s байт)", pid, size)
             await self.client.download_media(
                 msg, file=download, progress_callback=download.progress
             )
+            step = "проверка размера и содержимого"
             await disk_call(download.validate, name, expected)
-            return await disk_call(
-                save, pid, binding, msg, temp=download.temp, name=name
+            step = "запись файла и сообщения"
+            saved = await disk_call(
+                save,
+                pid,
+                binding,
+                msg,
+                temp=download.temp,
+                name=name,
+                existing_id=existing_id,
             )
+            if not saved:
+                log.info("Telegram: проект %s, повтор или изменилась привязка", pid)
+                return
+            if existing_id is None:
+                result.messages += 1
+            else:
+                result.recovered += 1
+            log.info(
+                "Telegram: проект %s, сохранено в _inbox (%s байт)", pid, download.size
+            )
+            return
+        except asyncio.CancelledError:
+            log.warning("Telegram: проект %s, операция прервана (%s)", pid, step)
+            raise
         except SizeExceeded:
+            log.warning(
+                "Telegram: проект %s, превышен лимит %s МБ", pid, self.max_file_mb
+            )
             label = (
                 f"Вложение пропущено: превышает лимит {self.max_file_mb} МБ — {name}"
             )
         except Exception as exc:  # noqa: BLE001 - ошибка одного вложения не прерывает историю
+            reason = type(exc).__name__
+            if isinstance(exc, HTTPException) and step != "скачивание":
+                reason = exc.detail
             log.warning(
-                "Не удалось сохранить вложение Telegram (%s)", type(exc).__name__
+                "Telegram: проект %s, ошибка на этапе «%s» (%s)", pid, step, reason
             )
             label = f"Вложение не сохранено: {name}"
         finally:
             if download.temp is not None:
                 await asyncio.to_thread(download.temp.unlink, missing_ok=True)
-        return await asyncio.to_thread(
-            save, pid, binding, msg, text=annotated(msg, label)
-        )
+        result.failed += 1
+        if existing_id is None:
+            result.messages += await asyncio.to_thread(
+                save, pid, binding, msg, text=annotated(msg, label)
+            )
 
     async def send_reply(self, project_id, chat_id, text):
         key = str(chat_id).strip().lower()
@@ -321,15 +417,19 @@ class TelethonClient:
             for pid, binding in (await asyncio.to_thread(bindings)).items()
             if binding == key and project_id in (None, pid)
         }
+        result = SyncResult()
         if not targets or not self.client or limit < 1:
-            return 0
+            return result
         batch = []
         async for msg in self.client.iter_messages(peer(key), limit=None):
-            if (msg.raw_text or "").strip() or has_attachment(msg):
+            # Не обрываем альбом посередине на границе выбранной истории.
+            group = getattr(msg, "grouped_id", None)
+            if len(batch) >= limit and group != batch[-1].grouped_id:
+                break
+            if eligible_message(msg):
                 batch.append(msg)
-                if len(batch) == limit:
+                if len(batch) >= limit and not group:
                     break
-        added = 0
         for msg in reversed(batch):
-            added += await self.receive(targets, msg)
-        return added
+            await self.receive(targets, msg, result, retry=True)
+        return result

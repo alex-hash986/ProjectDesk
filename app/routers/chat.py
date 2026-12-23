@@ -35,7 +35,7 @@ def fragment(request, p, q, notice="", revision=""):
         stats = c.execute(
             """SELECT group_concat(id || fresh || selected),sum(fresh),sum(selected),
                       max(CASE WHEN sender_direction='in' AND external_message_id IS NOT NULL
-                          THEN id END)
+                          THEN id END),sum(attachment_saved)
                FROM messages WHERE project_id=?""",
             (p["id"],),
         ).fetchone()
@@ -52,7 +52,7 @@ def fragment(request, p, q, notice="", revision=""):
         "chat",
         notice=notice or status,
         revision=version,
-        latest_incoming=stats[3] or 0,
+        latest_incoming=f"{stats[3] or 0}-{stats[4] or 0}",
         rows=[r for r in rows if q.casefold() in r["text"].casefold()],
         extract_urls=extract_urls,
         link_categories=LINK_CATEGORIES,
@@ -96,7 +96,11 @@ async def sync_telegram(
                 added = await tg.fetch_recent_messages(
                     p["tg_chat_id"], count, project_id=p["id"]
                 )
-            notice = sync_notice(added)
+            notice = sync_notice(added.messages)
+            if added.recovered:
+                notice += f" · Докачано вложений: {added.recovered}"
+            if added.failed:
+                notice += f" · Не сохранено вложений: {added.failed}"
         except Exception as exc:  # noqa: BLE001 - не выводим данные Telegram в лог
             log.warning("Ошибка загрузки Telegram (%s)", type(exc).__name__)
             notice = "Не удалось загрузить сообщения · проверьте чат и связь с Telegram"
