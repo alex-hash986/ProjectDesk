@@ -59,3 +59,7 @@ aside form button { flex: 0 0 auto; white-space: nowrap; }
 #chat .msg-out{background:#effaf7;border-color:#41aa98;margin-left:12px}
 #chat .msg-out small{color:#086e64}
 button:disabled{cursor:wait;opacity:.65}
+.context-actions{display:flex;gap:6px;flex-wrap:wrap}
+.context-actions button{flex:1 1 145px}
+#copy-result{font-weight:600;color:#086e64}
+#copy-result.error{color:#932e34}

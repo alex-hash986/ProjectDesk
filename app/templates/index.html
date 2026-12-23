@@ -34,14 +34,22 @@
           hx-confirm="Отправить ответ в Telegram · {{p.client_name}} ({{p.tg_chat_id}})?">Отправить в TG</button>
   {% endif %}
 </form></section>
-<section><h2>ИИ-помощник</h2><small>{{model}} · STATUS.md и журнал решений</small>
+<section><h2>Gemini и Codex</h2>
+<small>Gemini — обсуждение, анализ и черновики ответов. Codex — задачи на разработку из сообщений «🟠 В задачу Codex».</small>
 <div id="assistant-error" role="status" {% if not setup_hint %}hidden{% endif %}>{{setup_hint}}</div>
 <div class="feed" id="assistant" hx-get="{{url}}/assistant" hx-trigger="load"></div>
 <form hx-post="{{url}}/assistant" hx-target="#assistant" hx-disabled-elt="find button">
-<button name="action" value="draft">Черновик ответа клиенту</button>
-<button name="action" value="codex">Собрать промпт для Кодекса (только из нового)</button>
+<div class="context-actions">
+  <button type="button" id="copy-gemini" data-url="/projects/{{p.id}}/gemini-context"
+          title="Скопировать STATUS.md, последние решения и сообщения «🧠 В Gemini» для вставки в веб-чат">Скопировать контекст для Gemini</button>
+  <button name="action" value="codex" title="Собрать ТЗ и пометить включённые сообщения как обработанные">🧑‍💻 Собрать ТЗ для Codex</button>
+</div>
+<small id="copy-result" role="status" hidden></small>
 <textarea name="text" placeholder="Вопрос или уточнение для черновика"></textarea>
-<button class="primary" name="action" value="chat">Отправить ИИ</button><small class="htmx-indicator"> Обработка…</small></form></section>
+<button class="primary" name="action" value="chat">Отправить ИИ</button>
+<button name="action" value="draft">Черновик ответа клиенту</button>
+<small class="htmx-indicator"> Обработка…</small>
+<div><small>Модель для диалога и черновиков · {{model}}</small></div></form></section>
 <aside>
 <h2>Файлы</h2>
 <form hx-post="{{url}}/files" hx-encoding="multipart/form-data" hx-target="#files"><input type="file" name="file" required><button>Загрузить</button></form>

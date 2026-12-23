@@ -1,8 +1,8 @@
 <input type="hidden" name="revision" value="{{revision}}">
 {% if notice %}<small class="tg-notice" role="status">{{notice}}</small>{% endif %}
-<small>Новых {{fresh}} · В контексте {{selected}}</small>
+<small>Для Codex {{fresh}} · Для Gemini {{selected}}</small>
 {% for r in rows %}<article class="msg-{{r.sender_direction}}"><small>{{'Вы' if r.sender_direction=='out' else 'Собеседник'}} · {{r.created}}</small><pre>{{r.text}}</pre>
 <div hx-target="#chat" hx-include="#q">
-<button class="{{'active' if r.fresh}}" hx-post="/p/{{p.id}}/chat/{{r.id}}/fresh">{{'Новое / Не учтено' if r.fresh else 'Учтено'}}</button>
-<button class="{{'active' if r.selected}}" hx-post="/p/{{p.id}}/chat/{{r.id}}/selected">{{'✓ В контексте ИИ' if r.selected else 'В контекст ИИ'}}</button>
-<button hx-post="/p/{{p.id}}/decisions" hx-vals='{"mid":{{r.id}}}' hx-target="#decisions">Зафиксировать решение</button></div></article>{% else %}<p>Сообщений нет</p>{% endfor %}
+<button class="{{'active' if r.fresh}}" hx-post="/p/{{p.id}}/chat/{{r.id}}/fresh">{{'🟠 В задачу Codex' if r.fresh else '✅ Обработано'}}</button>
+<button class="{{'active' if r.selected}}" aria-pressed="{{'true' if r.selected else 'false'}}" hx-post="/p/{{p.id}}/chat/{{r.id}}/selected">{{'✓ ' if r.selected}}🧠 В Gemini</button>
+<button hx-post="/p/{{p.id}}/decisions" hx-vals='{"mid":{{r.id}}}' hx-target="#decisions">📌 В решения</button></div></article>{% else %}<p>Сообщений нет</p>{% endfor %}

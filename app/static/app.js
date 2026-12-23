@@ -1,4 +1,48 @@
 const toast = document.querySelector('[role=alert]');
+const copyGemini = document.getElementById('copy-gemini');
+const copyResult = document.getElementById('copy-result');
+let copyTimer;
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const previous = document.activeElement;
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.readOnly = true;
+    area.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.append(area);
+    try {
+      area.select();
+      if (!document.execCommand('copy')) throw new Error('Буфер обмена недоступен');
+    } finally {
+      area.remove();
+      previous?.focus({preventScroll:true});
+    }
+  }
+}
+
+copyGemini.addEventListener('click', async () => {
+  copyGemini.disabled = true;
+  clearTimeout(copyTimer);
+  copyResult.hidden = true;
+  try {
+    const response = await fetch(copyGemini.dataset.url, {cache:'no-store'});
+    if (!response.ok) throw new Error('Контекст недоступен');
+    await copyText(await response.text());
+    copyResult.classList.remove('error');
+    copyResult.textContent = 'Скопировано для Gemini';
+    copyTimer = setTimeout(() => copyResult.hidden = true, 2500);
+  } catch {
+    copyResult.classList.add('error');
+    copyResult.textContent = 'Не удалось скопировать контекст. Проверьте доступ к файлам и буферу обмена.';
+  } finally {
+    copyResult.hidden = false;
+    copyGemini.disabled = false;
+  }
+});
+
 let timer;
 document.body.addEventListener('htmx:configRequest', ({detail:d}) => {
   if (d.target.id !== 'decisions' || d.verb !== 'post') return;

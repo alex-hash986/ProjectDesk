@@ -3,11 +3,12 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from app.adapters.llm.base import provider
 from app.db import WORK_STATUSES, connect, project, render, templates
 from app.services.focus_sync import read_focus
+from app.services.gemini_context import build_context
 
 router = APIRouter()
 
@@ -101,6 +102,12 @@ async def refresh_focus(request: Request, p=Depends(project)):
     return render(
         request, updated, "focus_bar", statuses=WORK_STATUSES, message=message
     )
+
+
+@router.get("/projects/{project_id}/gemini-context", response_class=PlainTextResponse)
+async def gemini_context(p=Depends(project)):
+    content = await asyncio.to_thread(build_context, p)
+    return PlainTextResponse(content, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/projects/{project_id}/status-preview")
